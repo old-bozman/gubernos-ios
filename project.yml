@@ -1,0 +1,137 @@
+# XcodeGen spec: `xcodegen` creates Gubernos.xcodeproj from this (scripts/build.sh does it). Don't edit the .xcodeproj.
+name: Gubernos
+# Apple Health (habits filled in from it, Gubernos/Health.swift) needs the HealthKit capability in the signing profile, which
+# only Xcode itself issues: on a new team, build.sh once, open Gubernos.xcodeproj, press Run; from then on build.sh works.
+# GUBERNOS_HEALTHKIT=false (build.sh) builds without HealthKit.
+include:
+  - path: healthkit.yml
+    enable: ${GUBERNOS_HEALTHKIT}
+  - path: share.yml         # Share → Gubernos; its profile needs an Apple ID in Xcode once (build.sh decides, GUBERNOS_SHARE)
+    enable: ${GUBERNOS_SHARE}
+options:
+  bundleIdPrefix: app.gubernos   # the domain gubernos.app, reversed
+  deploymentTarget:
+    iOS: "18.0"
+    watchOS: "11.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    APP_NAME: Gubernos     # the product name people see (home screen, Share sheet, watch, Siri): change it here only
+    DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}   # build.sh takes the first team signed in to Xcode (Settings → Accounts); the paid one (App Groups, 1-year profiles)
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Gubernos:
+    type: application
+    platform: iOS
+    scheme: {}   # shared schemes: build.sh doesn't depend on Xcode creating them (it stops once the project was opened)
+    sources:
+      - path: Gubernos
+      - path: Shared              # AppGroup.swift: what the app shares with the widgets
+      - path: web                 # the bundled web app (scripts/build-web.sh), copied as a folder
+        type: folder
+        buildPhase: resources
+    info:
+      path: Gubernos/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)   # every target the same: the App Store checks
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)       # build.sh testflight sets it from the clock
+        ITSAppUsesNonExemptEncryption: false   # HTTPS only (App Store Connect asks otherwise on every upload)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
+        NSMicrophoneUsageDescription: "Voice capture in $(APP_NAME): dictate tasks and commands"
+        NSSpeechRecognitionUsageDescription: Without your Mac, $(APP_NAME) turns what you say into text on the iPhone
+        NSHealthShareUsageDescription: "Habits that take Apple Health (steps, active energy, water, daylight, mindful minutes, workouts, sleep) are checked off from it."
+        NSHealthUpdateUsageDescription: "Habit countdowns for mindfulness are saved to Apple Health as mindful minutes."
+        CFBundleURLTypes:
+          - CFBundleURLName: app.gubernos
+            CFBundleURLSchemes: [gubernos]   # gubernos://pair?url=…&token=… — the QR code on the Mac (Gubernos/Shell.swift pair)
+        LSApplicationQueriesSchemes: [obsidian]
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [app.gubernos.agents]
+    dependencies:
+      - target: GubernosWidget
+      - target: GubernosWatch          # the watch app, inside the iPhone app (installed on the watch with it)
+    # the App Group the widgets read (Shared/AppGroup.swift); healthkit.yml adds HealthKit to this file
+    entitlements:
+      path: Gubernos/Gubernos.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.gubernos]
+        aps-environment: development   # APNs (Gubernos/Push.swift); the Mac's key is for Sandbox & Production
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.gubernos
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+  GubernosWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: GubernosWidget
+      - path: Shared
+    entitlements:
+      path: GubernosWidget/GubernosWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.gubernos]
+    info:
+      path: GubernosWidget/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)   # every target the same: the App Store checks
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)       # build.sh testflight sets it from the clock
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.gubernos.widget
+        TARGETED_DEVICE_FAMILY: "1"
+  # The watch app (GubernosWatch/): voice notes to the inbox and habit timers, through the iPhone app (WatchConnectivity).
+  GubernosWatch:
+    type: application
+    platform: watchOS
+    scheme: {}
+    sources:
+      - path: GubernosWatch
+      - path: Shared/Brand.swift
+    info:
+      path: GubernosWatch/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)   # every target the same: the App Store checks
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)       # build.sh testflight sets it from the clock
+        WKApplication: true
+        ITSAppUsesNonExemptEncryption: false
+        WKCompanionAppBundleIdentifier: app.gubernos
+        NSMicrophoneUsageDescription: Voice notes for your $(APP_NAME) inbox
+        WKBackgroundModes: [mindfulness]   # a timer's end taps the wrist, then stops (GubernosWatch/Alarm.swift)
+        CFBundleURLTypes:
+          - CFBundleURLName: app.gubernos.watch
+            CFBundleURLSchemes: [gubernoswatch]
+    dependencies:
+      - target: GubernosWatchWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.gubernos.watchkitapp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "4"
+  GubernosWatchWidget:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: GubernosWatchWidget
+      - path: Shared/Brand.swift
+    info:
+      path: GubernosWatchWidget/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)   # every target the same: the App Store checks
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)       # build.sh testflight sets it from the clock
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.gubernos.watchkitapp.widget
+        TARGETED_DEVICE_FAMILY: "4"

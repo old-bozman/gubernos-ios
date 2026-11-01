@@ -1,0 +1,213 @@
+import SwiftUI
+import WebKit
+import WidgetKit
+import UniformTypeIdentifiers
+
+// The web app in a WKWebView. Bundled pages are served from the app's web/ folder under app://local/ (a real origin,
+// so ES modules and the import map work). The page talks to the shell through window.webkit.messageHandlers.gubernos
+// (postMessage → a Promise with the reply): load (offline: the vault's files), write (offline: a new file),
+// settings (open the native settings sheet; works on the Mac's page too).
+struct WebView: UIViewRepresentable {
+  enum Start: Equatable { case remote(URL), bundled }
+  let start: Start
+  @EnvironmentObject var shell: Shell
+
+  func makeCoordinator() -> Bridge { Bridge(shell: shell) }
+
+  func makeUIView(context: Context) -> WKWebView {
+    let config = WKWebViewConfiguration()
+    config.setURLSchemeHandler(BundleScheme(), forURLScheme: "app")
+    config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "gubernos")
+    config.userContentController.addUserScript(WKUserScript(source: "window.gubernosNative = { platform: 'ios', version: '\(Bundle.main.shortVersion)', speech: true };",
+                                                            injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    config.allowsInlineMediaPlayback = true
+    config.mediaTypesRequiringUserActionForPlayback = []
+    let web = WKWebView(frame: .zero, configuration: config)
+    web.scrollView.contentInsetAdjustmentBehavior = .never // the page handles safe areas (viewport-fit=cover)
+    web.scrollView.bounces = false // only the page's panes scroll; a bouncing outer view latched the next swipes (list "stuck")
+    web.allowsBackForwardNavigationGestures = false
+    web.uiDelegate = context.coordinator
+    web.navigationDelegate = context.coordinator
+    web.isInspectable = true // Safari → Develop → this iPhone, for debugging
+    context.coordinator.web = web
+    Speech.shared.send = { [weak web] msg in // heard text → the offline page (gubernos app.js, device voice)
+      guard let data = try? JSONSerialization.data(withJSONObject: msg), let json = String(data: data, encoding: .utf8) else { return }
+      web?.evaluateJavaScript("window.gubernosSpeech && window.gubernosSpeech(\(json))")
+    }
+    Reminders.shared.openTask = { [weak web] id in // a tapped reminder → that task
+      guard id.range(of: #"^[\w.-]+$"#, options: .regularExpression) != nil else { return }
+      web?.evaluateJavaScript("location.hash = '#/task/\(id)'")
+    }
+    Reminders.shared.openHash = { [weak web] hash in // a tapped check-in → its screen (#/plan, #/plan/evening, …)
+      guard hash.range(of: #"^#/[\w/.-]*$"#, options: .regularExpression) != nil else { return }
+      web?.evaluateJavaScript("location.hash = '\(hash)'")
+    }
+    load(web)
+    return web
+  }
+
+  func updateUIView(_ web: WKWebView, context: Context) {
+    if context.coordinator.loaded != start { load(web); context.coordinator.loaded = start }
+  }
+
+  private func load(_ web: WKWebView) {
+    switch start {
+    case .remote(let url): // the pairing token as the cookie the Mac's page expects (gubernos lib/pair.js), then the page
+      guard !AppGroup.token.isEmpty, let host = url.host, let cookie = HTTPCookie(properties: [.domain: host, .path: "/", .name: "gubernos_token",
+        .value: AppGroup.token, .secure: url.scheme == "https" ? "TRUE" : "FALSE", .expires: Date().addingTimeInterval(3650 * 86400)]) else { web.load(URLRequest(url: url)); return }
+      web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { web.load(URLRequest(url: url)) }
+    case .bundled: web.load(URLRequest(url: URL(string: "app://local/local.html#/today")!))
+    }
+  }
+}
+
+// Messages from the page, and the delegates (mic permission for voice on the Mac's page, links that leave the app).
+final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKNavigationDelegate {
+  let shell: Shell
+  weak var web: WKWebView?
+  var loaded: WebView.Start?
+  init(shell: Shell) { self.shell = shell }
+
+  @MainActor
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+    guard let body = message.body as? [String: Any], let op = body["op"] as? String else { return (nil, "bad message") }
+    let vault = shell.vault.folder, data = shell.vault.dataDir
+    switch op {
+    case "load":
+      guard let vault else { return (nil, "no vault folder chosen") }
+      let cache = shell.vault.cacheFile
+      let (files, pending) = await Task.detached { VaultStore.loadMarkdown(at: vault, cache: cache) }.value
+      let settings = await Task.detached { VaultStore.loadData(at: data) }.value
+      return (["vault": files, "data": settings, "config": NSNull(), "pending": pending], nil)
+    case "write":
+      guard let path = body["path"] as? String, let text = body["text"] as? String else { return (nil, "bad write") }
+      let base = body["base"] as? Double // the mtime (ms) of the version the page edited
+      do { try await Task.detached { try VaultStore.write(path: path, text: text, vault: vault, data: data, base: base) }.value; return (["ok": true], nil) }
+      catch { return (nil, error.localizedDescription) }
+    case "refresh": // files changed elsewhere since the page last looked
+      guard let vault else { return (nil, "no vault folder chosen") }
+      let since = (body["since"] as? Double) ?? 0
+      let (files, paths) = await Task.detached { VaultStore.refresh(at: vault, since: since) }.value
+      return (["files": files, "paths": paths], nil)
+    case "move":
+      guard let vault, let from = body["from"] as? String, let to = body["to"] as? String else { return (nil, "bad move") }
+      do { try await Task.detached { try VaultStore.move(from: from, to: to, vault: vault) }.value; return (["ok": true], nil) }
+      catch { return (nil, error.localizedDescription) }
+    case "pending": // how many vault files are still only in iCloud (the page reloads when they have arrived)
+      guard let vault else { return (0, nil) }
+      let missing = await Task.detached { VaultStore.scan(vault).missing.count }.value
+      return (missing, nil)
+    case "reminders": // the open tasks' future reminders → local notifications
+      let items = body["items"] as? [[String: Any]] ?? []
+      let checkins = body["checkins"] as? [[String: Any]] ?? []
+      return (await Reminders.shared.schedule(items, checkins: checkins, badge: body["badge"] as? Int), nil)
+    case "haptic": // "Commit to these wins" and other moments worth feeling
+      let kind = body["kind"] as? String
+      switch kind {
+      case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
+      case "light": UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      default: UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+      }
+      return (["ok": true], nil)
+    case "listen": // voice without the Mac: recognize on the phone, text streams back via window.gubernosSpeech
+      do { try await Speech.shared.start(free: body["free"] as? Bool ?? true); return (["ok": true, "lang": Speech.language], nil) }
+      catch { return (nil, error.localizedDescription) }
+    case "listenMode": // a short tap after a hold began: hands-free from now on
+      Speech.shared.setHandsFree(body["free"] as? Bool ?? true)
+      return (["ok": true], nil)
+    case "listenStop":
+      Speech.shared.stop()
+      return (["ok": true], nil)
+    case "listenCancel":
+      Speech.shared.cancel()
+      return (["ok": true], nil)
+    case "health": // Apple Health for the habits that take it (Gubernos/Health.swift): {date: {metric: value}}
+      let dates = body["dates"] as? [String] ?? [], metrics = body["metrics"] as? [String] ?? []
+      do { return (try await Health.shared.read(dates: dates, metrics: metrics), nil) }
+      catch { return (nil, error.localizedDescription) }
+    case "counts": // Today / Inbox for the widgets (Shared/AppGroup.swift), sent by the page when they change
+      let n = { (k: String) in (body[k] as? NSNumber)?.intValue ?? 0 }
+      AppGroup.counts = AppGroup.Counts(today: n("today"), inbox: n("inbox"), overdue: n("overdue"), at: Date())
+      WidgetCenter.shared.reloadTimelines(ofKind: "Add")
+      return (["ok": true], nil)
+    case "settings":
+      shell.showSettings = true
+      return (["ok": true], nil)
+    default:
+      return (nil, "unknown op \(op)")
+    }
+  }
+
+  // voice on the Mac's page: let the page use the mic (iOS still asks the owner once, with NSMicrophoneUsageDescription)
+  func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+               type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) { decisionHandler(.grant) }
+
+  // obsidian://, mailto:, Google Calendar and other sites open outside the app
+  func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    guard let url = action.request.url else { return decisionHandler(.allow) }
+    let current = webView.url
+    let inside = url.scheme == "app" || current == nil || url.host == current?.host || action.targetFrame?.isMainFrame == false
+    if inside { return decisionHandler(.allow) }
+    UIApplication.shared.open(url)
+    decisionHandler(.cancel)
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    Task { @MainActor in Reminders.shared.pageReady() }
+    #if DEBUG
+    selftest(webView)
+    #endif
+  }
+
+  #if DEBUG
+  // simulator tests: SIMCTL_CHILD_GUBERNOS_SELFTEST=1 → once the page is up, create one task through the app's own API
+  private func selftest(_ webView: WKWebView) {
+    // SIMCTL_CHILD_GUBERNOS_JS="…": run this script on the page once it's up (UI checks: open a card, screenshot with simctl)
+    if let js = ProcessInfo.processInfo.environment["GUBERNOS_JS"], !js.isEmpty { webView.evaluateJavaScript("setTimeout(() => { \(js) }, 2500)") }
+    let mode = ProcessInfo.processInfo.environment["GUBERNOS_SELFTEST"] ?? ""
+    guard webView.url?.scheme == "app", !mode.isEmpty else { return }
+    if mode == "edit" { // an offline edit: complete the first open task with a date (queued for the Mac)
+      webView.evaluateJavaScript("setTimeout(async () => { const s = await fetch('/api/state').then(r => r.json()); const t = s.tasks.find(x => x.status !== 'done' && x.due); const r = await fetch('/api/tasks/' + t.id + '/complete', { method: 'POST' }); await window.gubernosLocal.flush(); window.webkit.messageHandlers.gubernos.postMessage({ op: 'write', path: '/data/selftest.txt', text: 'edit ' + r.status + ' ' + t.id + ' ' + (await r.text()).slice(0, 200) }); }, 2500)")
+      return
+    }
+    guard mode == "1" else { return }
+    let js = "setTimeout(async () => { const r = await fetch('/api/tasks', { method: 'POST', body: JSON.stringify({ title: 'Selftest from the iOS app' }) }); await window.gubernosLocal.flush(); document.title = 'selftest ' + r.status; }, 1500)"
+    webView.evaluateJavaScript(js)
+  }
+  #endif
+
+  // target=_blank links
+  func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+    if let url = action.request.url { UIApplication.shared.open(url) }
+    return nil
+  }
+}
+
+// app://local/<path> → web/<path> inside the app bundle.
+final class BundleScheme: NSObject, WKURLSchemeHandler {
+  private let root = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true)
+
+  func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+    guard let url = task.request.url else { return }
+    var rel = url.path.removingPercentEncoding ?? url.path
+    if rel.isEmpty || rel == "/" { rel = "/local.html" }
+    let file = root.appendingPathComponent(String(rel.dropFirst())).standardizedFileURL
+    guard file.path.hasPrefix(root.standardizedFileURL.path), let body = try? Data(contentsOf: file) else {
+      task.didReceive(HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!)
+      task.didReceive(Data("not found".utf8))
+      task.didFinish()
+      return
+    }
+    let type = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+    let mime = file.pathExtension == "js" || file.pathExtension == "mjs" ? "text/javascript" : type
+    task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": mime, "Cache-Control": "no-cache"])!)
+    task.didReceive(body)
+    task.didFinish()
+  }
+
+  func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+}
+
+extension Bundle {
+  var shortVersion: String { (infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0" }
+}

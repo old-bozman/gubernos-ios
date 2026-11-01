@@ -1,0 +1,8 @@
+# Included by project.yml when GUBERNOS_HEALTHKIT=true: the HealthKit entitlement (Apple Health: habits read from it; mindful minutes written to it).
+targets:
+  Gubernos:
+    entitlements:
+      path: Gubernos/Gubernos.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []

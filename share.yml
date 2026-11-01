@@ -1,0 +1,36 @@
+# Included by project.yml when GUBERNOS_SHARE=true (build.sh: on when Xcode has an Apple ID or the extension's profile is
+# already on this Mac; a new extension's profile can only be issued with the account signed in).
+targets:
+  Gubernos:
+    dependencies:
+      - target: GubernosShare          # Share → Gubernos: pages, links, text to the inbox
+  # Share → Gubernos (GubernosShare/): a page, a link or text from any app to the inbox, with a note; the Mac reads the page and
+  # its triage agent says what it is. Offline: the App Group queue (Shared/AppGroup.swift), sent by the app later.
+  GubernosShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: GubernosShare
+      - path: Shared
+    entitlements:
+      path: GubernosShare/GubernosShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.gubernos]
+    info:
+      path: GubernosShare/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)   # every target the same: the App Store checks
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)       # build.sh testflight sets it from the clock
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.gubernos.share
+        TARGETED_DEVICE_FAMILY: "1"

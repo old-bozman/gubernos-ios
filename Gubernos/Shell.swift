@@ -1,0 +1,98 @@
+import SwiftUI
+import Combine
+import WidgetKit
+import Network
+
+// Which app to show: the Mac's (online) or the bundled one over the vault (offline). Re-checked whenever the app
+// comes to the foreground; the web view reloads only when the mode actually changes. While offline and on screen it
+// keeps looking: every 15 s and on any network change (Wi-Fi, cellular, the Tailscale VPN coming up).
+@MainActor
+final class Shell: ObservableObject {
+  enum Mode: Equatable { case checking, online(URL), offline }
+
+  @Published var mode: Mode = .checking
+  @Published var showSettings = false
+  @Published var macAddress: String = UserDefaults.standard.string(forKey: "macAddress") ?? "" {
+    didSet { UserDefaults.standard.set(macAddress, forKey: "macAddress"); AppGroup.macAddress = macAddress; WidgetCenter.shared.reloadAllTimelines() }
+  }
+  let vault = VaultStore()
+  private var checking = false
+  private var bag: AnyCancellable?
+  private var retry: Task<Void, Never>?
+  private let path = NWPathMonitor()
+  var active = false { didSet { keepLooking() } } // the app is on screen (GubernosApp's scenePhase)
+
+  init() {
+    #if DEBUG
+    // simulator tests: SIMCTL_CHILD_GUBERNOS_CAPTURE="text" → the Siri / Shortcuts path (QuickCapture) writes one task; the
+    // result goes to gubernos-data/capture.txt
+    if let text = ProcessInfo.processInfo.environment["GUBERNOS_CAPTURE"], let vault = vault.folder {
+      let out = vault.path.isEmpty ? "" : ((try? QuickCapture.add(text, vault: vault, data: vault.path.isEmpty ? vault : self.vault.dataDir)).map { "\($0.id) due=\($0.due ?? "-") reminder=\($0.reminder ?? "-") project=\($0.project ?? "-")" } ?? "failed")
+      try? out.write(to: self.vault.dataDir.appendingPathComponent("capture.txt"), atomically: true, encoding: .utf8)
+    }
+    #endif
+    #if DEBUG
+    // SIMCTL_CHILD_GUBERNOS_PAIR="gubernos://pair?url=…&token=…": what scanning the Mac's QR code does (simulator tests)
+    if let link = ProcessInfo.processInfo.environment["GUBERNOS_PAIR"].flatMap(URL.init(string:)) { DispatchQueue.main.async { self.pair(link) } }
+    #endif
+    if AppGroup.macAddress != macAddress { AppGroup.macAddress = macAddress; WidgetCenter.shared.reloadAllTimelines() } // the widgets read it (Shared/AppGroup.swift)
+    bag = vault.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() } // the folder picked → RootView updates
+    path.pathUpdateHandler = { [weak self] _ in Task { @MainActor in if self?.mode == .offline && self?.active == true { self?.resolveMode() } } }
+    path.start(queue: .global(qos: .utility))
+    resolveMode()
+  }
+
+  // offline and on screen: re-check the Mac every 15 s until it answers
+  private func keepLooking() {
+    guard active, mode == .offline else { retry?.cancel(); retry = nil; return }
+    guard retry == nil else { return }
+    retry = Task { [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(15))
+        guard !Task.isCancelled, let self, self.active, self.mode == .offline else { break }
+        self.resolveMode()
+      }
+    }
+  }
+
+  // gubernos://pair?url=…&token=… — the QR code in the Mac's Settings → Pair a device, opened by the iPhone's camera:
+  // the Mac's address and its token, then the Mac's app
+  @Published var notice: String?
+  func pair(_ link: URL) {
+    let q = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    guard let mac = q.first(where: { $0.name == "url" })?.value, let token = q.first(where: { $0.name == "token" })?.value,
+          !mac.isEmpty, !token.isEmpty else { notice = "That code didn't work — show it again on the Mac."; return }
+    AppGroup.token = token
+    macAddress = mac
+    mode = .checking // the Mac's page loads again, with the token
+    resolveMode()
+    notice = "Paired with \(URL(string: mac)?.host ?? mac)"
+  }
+
+  func resolveMode() {
+    guard !checking else { return }
+    checking = true
+    Task {
+      defer { checking = false }
+      Outbox.adoptWidgetQueue(dataDir: vault.dataDir) // check-ins tapped in the widget without the Mac
+      let next: Mode = await macReachable().map { .online($0) } ?? .offline
+      // back online: first hand the Mac what was changed offline (Gubernos/Outbox.swift), then show its page
+      if case .online(let base) = next { _ = await Outbox.flush(to: base, dataDir: vault.dataDir); await Push.sendToken(base: base); Task.detached { await WatchLink.processNotes() } } // watch notes that waited for the Mac
+      if next != mode { mode = next }
+      keepLooking()
+    }
+  }
+
+  // The Mac counts as reachable when its /api/state answers within 3 s.
+  private func macReachable() async -> URL? {
+    var text = macAddress.trimmingCharacters(in: .whitespaces)
+    guard !text.isEmpty else { return nil }
+    if !text.contains("://") { text = "https://\(text)" }
+    guard let base = URL(string: text) else { return nil }
+    var req = URLRequest(url: base.appendingPathComponent("api/state"), timeoutInterval: 3)
+    req.addMacToken()
+    req.cachePolicy = .reloadIgnoringLocalCacheData
+    guard let (_, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+    return base
+  }
+}
