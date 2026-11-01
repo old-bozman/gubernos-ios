@@ -57,12 +57,18 @@ if [[ "${1:-}" == device ]]; then
 fi
 # App Store / TestFlight: a Release archive of every target (app, widget, share, watch, watch widget), the build number
 # from the clock (each upload needs a new one), then exported with the App Store profiles — `testflight` uploads it
-# (Xcode's account signs and uploads; the app record must exist: App Store Connect → My Apps → + New App, app.gubernos).
+# (signed and uploaded with the App Store Connect API key in ~/.config/gubernos/asc.json when there is one, else with
+# Xcode's account; the app record must exist: App Store Connect → My Apps → + New App, app.gubernos).
 if [[ "${1:-}" == archive || "${1:-}" == testflight ]]; then
   build="$(date +%Y%m%d%H%M)"
+  auth=()
+  if [[ -f ~/.config/gubernos/asc.json ]]; then # the team key: no Xcode sign-in needed (scripts/asc.mjs uses it too)
+    read -r kid iss kpath < <(node -e 'const c=require(process.env.HOME+"/.config/gubernos/asc.json");console.log(c.keyId,c.issuerId,c.keyPath.replace(/^~/,process.env.HOME))')
+    auth=(-authenticationKeyPath "$kpath" -authenticationKeyID "$kid" -authenticationKeyIssuerID "$iss")
+  fi
   rm -rf .build/Gubernos.xcarchive .build/export
   xcodebuild -project Gubernos.xcodeproj -scheme Gubernos -configuration Release -destination 'generic/platform=iOS' \
-    -archivePath .build/Gubernos.xcarchive -derivedDataPath .build/dd-release -allowProvisioningUpdates \
+    -archivePath .build/Gubernos.xcarchive -derivedDataPath .build/dd-release -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} \
     CURRENT_PROJECT_VERSION="$build" archive -quiet
   dest=export; [[ "$1" == testflight ]] && dest=upload
   cat > .build/ExportOptions.plist <<PLIST
@@ -79,7 +85,7 @@ if [[ "${1:-}" == archive || "${1:-}" == testflight ]]; then
 </dict></plist>
 PLIST
   xcodebuild -exportArchive -archivePath .build/Gubernos.xcarchive -exportOptionsPlist .build/ExportOptions.plist \
-    -exportPath .build/export -allowProvisioningUpdates
+    -exportPath .build/export -allowProvisioningUpdates ${auth[@]+"${auth[@]}"}
   if [[ "$1" == testflight ]]; then echo "✓ build $build uploaded — App Store Connect processes it (~10–30 min), then it shows in TestFlight"
   else echo "✓ build $build archived and exported: .build/export (not uploaded; ./scripts/build.sh testflight uploads)"; fi
 fi
