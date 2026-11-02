@@ -75,7 +75,10 @@ final class Shell: ObservableObject {
     Task {
       defer { checking = false }
       Outbox.adoptWidgetQueue(dataDir: vault.dataDir) // check-ins tapped in the widget without the Mac
-      let next: Mode = await macReachable().map { .online($0) } ?? .offline
+      // opening the app (or back to it while online): keep trying for a few seconds before showing the offline copy — right
+      // after launch the Tailscale VPN may still be coming up, so the first try can fail (2026-11-02: it opened offline,
+      // then switched to the Mac 5–10 s later). Already offline: one try (the 15 s loop and network changes repeat it).
+      let next: Mode = await macReachable(within: mode == .offline ? 0 : 8).map { .online($0) } ?? .offline
       // back online: first hand the Mac what was changed offline (Gubernos/Outbox.swift), then show its page
       if case .online(let base) = next { _ = await Outbox.flush(to: base, dataDir: vault.dataDir); await Push.sendToken(base: base); Task.detached { await WatchLink.processNotes() } } // watch notes that waited for the Mac
       if next != mode { mode = next }
@@ -83,16 +86,29 @@ final class Shell: ObservableObject {
     }
   }
 
-  // The Mac counts as reachable when its /api/state answers within 3 s.
-  private func macReachable() async -> URL? {
+  // The Mac counts as reachable when its /api/pair answers 200: small (not the whole /api/state), and only for this
+  // phone's token. A failed connection (or Tailscale's 502 while the server restarts) is tried again every second until
+  // `within` seconds have passed; no network at all, or a clear no from the Mac, ends it at once.
+  private func macReachable(within seconds: Double) async -> URL? {
     var text = macAddress.trimmingCharacters(in: .whitespaces)
     guard !text.isEmpty else { return nil }
     if !text.contains("://") { text = "https://\(text)" }
     guard let base = URL(string: text) else { return nil }
-    var req = URLRequest(url: base.appendingPathComponent("api/state"), timeoutInterval: 3)
-    req.addMacToken()
-    req.cachePolicy = .reloadIgnoringLocalCacheData
-    guard let (_, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-    return base
+    let deadline = Date().addingTimeInterval(seconds)
+    while true {
+      var req = URLRequest(url: base.appendingPathComponent("api/pair"), timeoutInterval: 4)
+      req.addMacToken()
+      req.cachePolicy = .reloadIgnoringLocalCacheData
+      do {
+        let (_, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 200 { return base }
+        if [401, 403, 404, 429].contains(code) { return nil } // the Mac answered: not paired, or turned away — no point waiting
+      } catch let e as URLError where e.code == .notConnectedToInternet {
+        return nil
+      } catch {}
+      if Date() >= deadline { return nil }
+      try? await Task.sleep(for: .seconds(1))
+    }
   }
 }
