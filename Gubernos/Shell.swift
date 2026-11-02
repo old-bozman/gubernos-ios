@@ -10,7 +10,12 @@ import Network
 final class Shell: ObservableObject {
   enum Mode: Equatable { case checking, online(URL), offline }
 
-  @Published var mode: Mode = .checking
+  @Published var mode: Mode = .checking { didSet { if mode != oldValue { pageShown = false } } }
+  // The loader stays over the web view until its page has loaded (pageShown). Both take the page's own background,
+  // remembered from the last time (2026-11-02: the app in its dark theme, iOS in light → a white flash on every launch).
+  @Published var pageShown = false
+  @Published var pageColor: UIColor? = Shell.savedPageColor()
+  var readPageColor: (() -> Void)? // set by the web view: read the page's background again (the app goes to the background)
   @Published var showSettings = false
   @Published var macAddress: String = UserDefaults.standard.string(forKey: "macAddress") ?? "" {
     didSet { UserDefaults.standard.set(macAddress, forKey: "macAddress"); AppGroup.macAddress = macAddress; WidgetCenter.shared.reloadAllTimelines() }
@@ -53,6 +58,19 @@ final class Shell: ObservableObject {
         self.resolveMode()
       }
     }
+  }
+
+  // "rgb(30, 30, 30)" from the page's getComputedStyle(document.body).backgroundColor
+  func remember(pageColor css: String) {
+    let n = css.split(whereSeparator: { !"0123456789.".contains($0) }).compactMap { Double($0) }
+    guard n.count >= 3, n.count == 3 || n[3] > 0 else { return } // transparent: the page hasn't styled itself yet
+    let rgb = Array(n.prefix(3))
+    UserDefaults.standard.set(rgb, forKey: "pageColor")
+    pageColor = UIColor(red: rgb[0] / 255, green: rgb[1] / 255, blue: rgb[2] / 255, alpha: 1)
+  }
+  private static func savedPageColor() -> UIColor? {
+    guard let c = UserDefaults.standard.array(forKey: "pageColor") as? [Double], c.count == 3 else { return nil }
+    return UIColor(red: c[0] / 255, green: c[1] / 255, blue: c[2] / 255, alpha: 1)
   }
 
   // gubernos://pair?url=…&token=… — the QR code in the Mac's Settings → Pair a device, opened by the iPhone's camera:

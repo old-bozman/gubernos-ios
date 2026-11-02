@@ -39,7 +39,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)   # every target the same: the App Store checks
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)       # build.sh testflight sets it from the clock
         ITSAppUsesNonExemptEncryption: false   # HTTPS only (App Store Connect asks otherwise on every upload)
-        UILaunchScreen: {}
+        UILaunchScreen: { UIColorName: LaunchBackground }   # the web app's default background, light and dark (Assets)
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
         NSMicrophoneUsageDescription: "Voice capture in $(APP_NAME): dictate tasks and commands"

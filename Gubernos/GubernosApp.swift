@@ -29,6 +29,7 @@ struct GubernosApp: App {
             WidgetCenter.shared.reloadTimelines(ofKind: "Habits")
           }
           if now == .background {
+            shell.readPageColor?() // the theme may have changed: the next launch's loader takes it
             AgentWatch.schedule() // "agent finished" while the app is closed (Gubernos/AgentWatch.swift)
             WidgetCenter.shared.reloadTimelines(ofKind: "Habits") // habits checked in the app show in the widget
           }
@@ -50,14 +51,41 @@ struct RootView: View {
     ZStack {
       switch shell.mode {
       case .checking:
-        ProgressView("Looking for your Mac…")
+        LoaderView(caption: "Looking for your Mac…")
       case .online(let url):
         WebView(start: .remote(url)).ignoresSafeArea()
+        if !shell.pageShown { LoaderView().transition(.opacity) }
       case .offline:
-        if shell.vault.isReady { WebView(start: .bundled).ignoresSafeArea() } else { SetupView() }
+        if shell.vault.isReady {
+          WebView(start: .bundled).ignoresSafeArea()
+          if !shell.pageShown { LoaderView().transition(.opacity) }
+        } else { SetupView() }
       }
     }
     .sheet(isPresented: $shell.showSettings) { SettingsView() }
     .alert(shell.notice ?? "", isPresented: Binding(get: { shell.notice != nil }, set: { if !$0 { shell.notice = nil } })) { Button("OK") {} }
+  }
+}
+
+// While the app looks for the Mac and its page loads: the app's mark and a spinner on the page's own background (the
+// web app's theme, Shell.pageColor; the first launch: the system's). The caption shows only if it takes a while.
+struct LoaderView: View {
+  @EnvironmentObject var shell: Shell
+  @Environment(\.colorScheme) private var scheme
+  var caption: String? = nil
+  @State private var slow = false
+
+  var body: some View {
+    let dark = shell.pageColor.map { c in var w: CGFloat = 0; c.getWhite(&w, alpha: nil); return w < 0.5 } ?? (scheme == .dark)
+    ZStack {
+      Color(shell.pageColor ?? .systemBackground).ignoresSafeArea()
+      VStack(spacing: 22) {
+        Image("Mark").resizable().frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        ProgressView().tint(dark ? .white : .gray)
+        Text(caption ?? " ").font(.footnote).foregroundStyle(dark ? Color.white.opacity(0.6) : Color.secondary).opacity(slow && caption != nil ? 1 : 0)
+      }
+    }
+    .environment(\.colorScheme, dark ? .dark : .light)
+    .task { try? await Task.sleep(for: .seconds(1.5)); withAnimation { slow = true } }
   }
 }

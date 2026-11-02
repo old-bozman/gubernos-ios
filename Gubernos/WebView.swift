@@ -29,6 +29,13 @@ struct WebView: UIViewRepresentable {
     web.uiDelegate = context.coordinator
     web.navigationDelegate = context.coordinator
     web.isInspectable = true // Safari → Develop → this iPhone, for debugging
+    // the page's own background until it paints (not white): RootView's loader covers it meanwhile
+    let bg = shell.pageColor ?? .systemBackground
+    web.isOpaque = false
+    web.backgroundColor = bg
+    web.scrollView.backgroundColor = bg
+    web.underPageBackgroundColor = bg
+    shell.readPageColor = { [weak web, weak bridge = context.coordinator] in if let web { bridge?.readPageColor(web) } }
     context.coordinator.web = web
     Speech.shared.send = { [weak web] msg in // heard text → the offline page (gubernos app.js, device voice)
       guard let data = try? JSONSerialization.data(withJSONObject: msg), let json = String(data: data, encoding: .utf8) else { return }
@@ -154,9 +161,24 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     Task { @MainActor in Reminders.shared.pageReady() }
+    readPageColor(webView) { [shell] in withAnimation(.easeOut(duration: 0.25)) { shell.pageShown = true } }
     #if DEBUG
     selftest(webView)
     #endif
+  }
+
+  // a page that didn't load: no loader left over it (the page or the offline copy says what happened)
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { Task { @MainActor in shell.pageShown = true } }
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { Task { @MainActor in shell.pageShown = true } }
+
+  // the page's background, remembered for the next launch (Shell.pageColor)
+  func readPageColor(_ webView: WKWebView, then done: (@MainActor () -> Void)? = nil) {
+    webView.evaluateJavaScript("getComputedStyle(document.body).backgroundColor") { [shell] value, _ in
+      Task { @MainActor in
+        if let css = value as? String { shell.remember(pageColor: css); webView.backgroundColor = shell.pageColor; webView.scrollView.backgroundColor = shell.pageColor; webView.underPageBackgroundColor = shell.pageColor }
+        done?()
+      }
+    }
   }
 
   #if DEBUG
