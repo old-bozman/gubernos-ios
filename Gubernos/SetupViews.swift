@@ -14,6 +14,15 @@ struct SetupView: View {
         Text(Brand.name).font(.largeTitle.bold())
         Text("Your system lives in a folder in iCloud: plain Markdown files you own (they open in Obsidian too). The phone works from that folder; with \(Brand.name) on your Mac you also get agents, chat, voice and calendar.")
           .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.horizontal)
+        // the Mac side isn't in the App Store: the site's one-sentence install (send the link over, it's done on the Mac)
+        VStack(spacing: 8) {
+          Text("Not on your Mac yet? Paste one sentence into your AI agent there and it sets everything up.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          HStack(spacing: 12) {
+            ShareLink("Send the link to my Mac", item: Brand.install)
+            Link("Open", destination: Brand.install)
+          }.font(.subheadline)
+        }.padding(.horizontal)
+        Divider().padding(.horizontal, 40)
         VStack(spacing: 10) {
           TextField("Your name (optional)", text: $owner).textFieldStyle(.roundedBorder).textContentType(.givenName).frame(maxWidth: 320)
           Button("Start a new system") { picking = .new }.buttonStyle(.borderedProminent).tint(.red)
@@ -47,6 +56,7 @@ struct SettingsView: View {
         Section {
           TextField("https://your-mac.tailnet.ts.net", text: $shell.macAddress)
             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+          if AppGroup.token.isEmpty { Link("Set up \(Brand.name) on your Mac…", destination: Brand.install) }
         } header: { Text("Mac") } footer: {
           Text("The address of \(Brand.name) on your Mac (Tailscale). When it answers, you get the full app — agents, chat, voice, Google. Otherwise the phone works from the folder below." + (AppGroup.token.isEmpty ? " Easiest: on the Mac open Settings → Connections → Pair a device and point this iPhone's Camera at the code — it fills this in." : " Paired with the Mac ✓"))
         }
