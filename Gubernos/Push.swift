@@ -1,9 +1,12 @@
 import UIKit
+import UserNotifications
 
 // APNs: the Mac pushes straight to this app (gubernos lib/apns.js). "Agent finished / blocked" arrives the moment it
 // happens, and so does Google expiring. Reminders and check-ins only come by push when this app doesn't ring them
 // itself (Settings → reminders / check-ins, Reminders.swift): the Mac is told which with the token, so nothing rings twice.
-// The token goes to the Mac (POST /api/push/apns) when iOS hands it over and each time the app finds the Mac.
+// The token goes to the Mac (POST /api/push/apns) when iOS hands it over and each time the app finds the Mac, with
+// "alerts": whether iOS shows this app's notifications — off in Settings → the Mac sends it nothing (on another install
+// the text would pass through the relay for nothing).
 // env: sandbox for a build from Xcode / build.sh (aps-environment development), production for TestFlight / App Store.
 final class AppDelegate: NSObject, UIApplicationDelegate {
   func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -50,7 +53,9 @@ enum Push {
     req.addMacToken()
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    let body: [String: Any] = ["token": token, "env": env, "name": UIDevice.current.name,
+    let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    let alerts = status == .authorized || status == .provisional || status == .ephemeral
+    let body: [String: Any] = ["token": token, "env": env, "name": UIDevice.current.name, "alerts": alerts,
                                "local": ["reminders": Reminders.enabled, "checkins": Reminders.checkins]]
     req.httpBody = try? JSONSerialization.data(withJSONObject: body)
     guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
