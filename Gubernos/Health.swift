@@ -8,7 +8,10 @@ private let log = Logger(subsystem: "app.gubernos", category: "health")
 // metrics (op "health"); this reads HealthKit and answers per day:
 //   steps, energy (active kcal), water (ml), daylight / mindful / workout (minutes) — the day's totals;
 //   wake    — when the night's sleep ended that morning (minutes after the day's midnight);
-//   bedtime — when sleep began that evening (minutes after the day's midnight; after midnight > 1440).
+//   bedtime — when sleep began that evening (minutes after the day's midnight; after midnight > 1440);
+//   nap     — minutes of daytime sleep: blocks that began between 10:00 and 20:00, under 3 hours.
+// Sleep is read as blocks (asleep samples from any source merged, gaps under 45 min closed): the night is a block of 3 h
+// or more, so a nap is never taken for waking up or going to bed (2026-11-03).
 // The first call asks the owner for access (iOS shows which data); a metric without data or without access is left out.
 // The one thing written: mindful minutes — the finished countdowns of habits filled in from Health (auto: health:mindful,
 // gubernos GET /api/timers/health), as mindful sessions, so Health counts them (logMindful).
@@ -49,10 +52,16 @@ final class Health {
         case "daylight": if #available(iOS 17.0, *) { v = await sum(.timeInDaylight, .minute(), start, end) } else { v = nil }
         case "mindful": v = await minutes(of: HKCategoryType(.mindfulSession), start, end)
         case "workout": v = await minutes(of: .workoutType(), start, end)
-        case "wake": // the latest end of sleep between 18:00 the evening before and 14:00
-          v = await sleepEdge(cal.date(byAdding: .hour, value: -6, to: start)!, cal.date(byAdding: .hour, value: 14, to: start)!, latestEnd: true).map { $0.timeIntervalSince(start) / 60 }
-        case "bedtime": // the earliest start of sleep between 18:00 and 10:00 the next morning
-          v = await sleepEdge(cal.date(byAdding: .hour, value: 18, to: start)!, cal.date(byAdding: .hour, value: 34, to: start)!, latestEnd: false).map { $0.timeIntervalSince(start) / 60 }
+        case "wake": // the end of the night's sleep between 18:00 the evening before and 14:00
+          let b = await sleepBlocks(start.addingTimeInterval(-6 * 3600), start.addingTimeInterval(14 * 3600))
+          v = (b.filter(\.night).last ?? b.max { $0.minutes < $1.minutes }).map { $0.end.timeIntervalSince(start) / 60 }
+        case "bedtime": // the start of the night's sleep between 18:00 and 10:00 the next morning
+          let b = await sleepBlocks(start.addingTimeInterval(18 * 3600), start.addingTimeInterval(34 * 3600))
+          v = (b.first(where: \.night) ?? b.max { $0.minutes < $1.minutes }).map { $0.start.timeIntervalSince(start) / 60 }
+        case "nap":
+          let naps = await sleepBlocks(start.addingTimeInterval(9 * 3600), start.addingTimeInterval(23 * 3600))
+            .filter { !$0.night && $0.start >= start.addingTimeInterval(10 * 3600) && $0.start < start.addingTimeInterval(20 * 3600) }
+          v = naps.isEmpty ? nil : naps.reduce(0) { $0 + $1.minutes }
         default: v = nil
         }
         if let v, v.isFinite { day[m] = (v * 10).rounded() / 10 }
@@ -116,13 +125,19 @@ final class Health {
     return s.reduce(0) { $0 + min($1.endDate, end).timeIntervalSince(max($1.startDate, start)) } / 60
   }
 
-  // asleep samples only (not "in bed" or "awake"), from any source (Watch, Oura via Health, …)
-  private func sleepEdge(_ from: Date, _ to: Date, latestEnd: Bool) async -> Date? {
+  // asleep samples only (not "in bed" or "awake"), from any source (Watch, Oura via Health, …), merged into blocks: samples
+  // that overlap (two sources) or are under 45 min apart (a short wake in the night) are one block. Oldest first.
+  struct SleepBlock { var start: Date; var end: Date; var minutes: Double { end.timeIntervalSince(start) / 60 }; var night: Bool { minutes >= 180 } }
+  private func sleepBlocks(_ from: Date, _ to: Date) async -> [SleepBlock] {
     let asleep = await samples(HKCategoryType(.sleepAnalysis), from, to).compactMap { $0 as? HKCategorySample }.filter { s in
       if #available(iOS 16.0, *) { return HKCategoryValueSleepAnalysis.allAsleepValues.map(\.rawValue).contains(s.value) }
       return s.value == HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue
+    }.sorted { $0.startDate < $1.startDate }
+    var out: [SleepBlock] = []
+    for s in asleep {
+      if let last = out.last, s.startDate.timeIntervalSince(last.end) < 45 * 60 { out[out.count - 1].end = max(last.end, s.endDate) }
+      else { out.append(SleepBlock(start: s.startDate, end: s.endDate)) }
     }
-    if asleep.isEmpty { return nil }
-    return latestEnd ? asleep.map(\.endDate).filter { $0 <= to }.max() : asleep.map(\.startDate).filter { $0 >= from }.min()
+    return out
   }
 }
