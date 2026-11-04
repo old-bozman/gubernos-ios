@@ -20,6 +20,9 @@ enum Mirror {
           let j = try? JSONSerialization.jsonObject(with: r.data) as? [String: Any],
           let files = j["files"] as? [String: [String: Any]], let paths = j["paths"] as? [String], let now = j["now"] as? Double else { return false }
     try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    // the Mac has the files (and its own backups): the copy stays out of the iPhone's iCloud Backup
+    var noBackup = URLResourceValues(); noBackup.isExcludedFromBackup = true
+    var folder = dir; try? folder.setResourceValues(noBackup)
     let root = dir.standardizedFileURL.path
     var changed = false
     for (rel, f) in files {

@@ -76,7 +76,7 @@ final class Shell: ObservableObject {
     return UIColor(red: c[0] / 255, green: c[1] / 255, blue: c[2] / 255, alpha: 1)
   }
 
-  // gubernos://pair?url=…&token=… — the QR code in the Mac's Settings → Pair a device, opened by the iPhone's camera:
+  // gubernos://pair?url=…&token=… — the QR code in the Mac's Settings → Connections (Connect your iPhone, or Pair a device), opened by the iPhone's camera:
   // the Mac's address and its token, then the Mac's app
   @Published var notice: String?
   func pair(_ link: URL) {

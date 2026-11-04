@@ -23,7 +23,7 @@ struct SetupView: View {
         }.padding(.horizontal)
         VStack(spacing: 6) {
           Text("Already set up?").font(.subheadline.bold())
-          Text("On the Mac open Settings → Connections → Pair a device and point this iPhone's Camera at the code.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          Text("On the Mac open Settings → Connections → Connect your iPhone and point this iPhone's Camera at the code.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
           Button("Mac address…") { shell.showSettings = true }.font(.subheadline)
         }.padding(.horizontal).padding(.top, 8)
         Divider().padding(.horizontal, 40).padding(.vertical, 6)
@@ -63,7 +63,7 @@ struct SettingsView: View {
             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
           if AppGroup.token.isEmpty { Link("Set up \(Brand.name) on your Mac…", destination: Brand.install) }
         } header: { Text("Mac") } footer: {
-          Text("The address of \(Brand.name) on your Mac (Tailscale). When it answers, you get the full app — agents, chat, voice, Google. Otherwise the phone works from the folder below." + (AppGroup.token.isEmpty ? " Easiest: on the Mac open Settings → Connections → Pair a device and point this iPhone's Camera at the code — it fills this in." : " Paired with the Mac ✓"))
+          Text("The address of \(Brand.name) on your Mac (Tailscale). When it answers, you get the full app — agents, chat, voice, Google. Otherwise the phone works from the folder below." + (AppGroup.token.isEmpty ? " Easiest: on the Mac open Settings → Connections → Connect your iPhone and point this iPhone's Camera at the code — it fills this in." : " Paired with the Mac ✓"))
         }
         Section {
           Text(shell.vault.folder?.lastPathComponent ?? (shell.vault.isMirror ? "A copy from your Mac" : "Not chosen")).foregroundStyle(.secondary)
