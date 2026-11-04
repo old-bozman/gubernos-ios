@@ -2,8 +2,8 @@
 # Before every TestFlight upload: the iPhone app in its own simulator against a throwaway Mac server (a fresh vault from
 # the gubernos kit, never the owner's). Checks what a new person goes through:
 #   1. a fresh install, no Mac            → the setup screen (offline, nothing to show)
-#   2. paired to the server               → the Mac's page; the phone pulls its copy of the vault (Mirror.swift)
-#   3. the server stopped                 → offline on that copy; a task made offline waits in the outbox
+#   2. paired to the server               → the Mac's page renders; the phone pulls its copy of the vault (Mirror.swift)
+#   3. the server stopped                 → the offline app renders on that copy; a task made offline waits in the outbox
 #   4. the server back                    → the task reaches the server's vault, the outbox empties
 # Screenshots of each step go to the printed folder. Exit 1 on the first failed check.
 #   scripts/sim-test.sh            (builds first: scripts/build.sh sim)
@@ -54,6 +54,16 @@ wait_log() { # wait_log PATTERN SECONDS
   for _ in $(seq 1 "$2"); do shell_log | grep -qE "$1" && return 0; sleep 1; done
   return 1
 }
+# the page really drew itself: app.js fills the top bar and the main column (a page that only answered, or a broken app.js,
+# leaves them empty or on boot.js's "Reading…"). The app writes what it shows (GUBERNOS_JS, debug builds) to page.json.
+PAGE_JS='window.webkit.messageHandlers.gubernos.postMessage({op:"write",path:"/data/page.json",text:JSON.stringify({top:document.querySelector("#topbar")?.innerText||"",main:document.querySelector("#main")?.innerText||""})})'
+page_drawn() { # page_drawn STEP
+  local f; f="$(data_dir)/gubernos-data/page.json"
+  for _ in $(seq 1 25); do [[ -s "$f" ]] && break; sleep 1; done
+  [[ -s "$f" ]] || fail "$1: the page never reported in (its scripts didn't run)"
+  node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!p.top.trim()||!p.main.trim()||/^(Reading|Still reading|Couldn)/.test(p.main.trim())){console.error(JSON.stringify(p).slice(0,200));process.exit(1)}' "$f" || fail "$1: the page is blank"
+  rm -f "$f"
+}
 shot() { xcrun simctl io "$dev" screenshot "$OUT/$1.png" >/dev/null 2>&1 || true; }
 data_dir() { echo "$(xcrun simctl get_app_container "$dev" app.gubernos data)/Library/Application Support"; }
 
@@ -68,8 +78,9 @@ shot 1-setup; ok "1. fresh install, no Mac → the setup screen"
 # 2. paired to the server: its page, and the copy for offline
 start_server
 xcrun simctl spawn "$dev" defaults write app.gubernos macAddress "http://127.0.0.1:$PORT"
-launch
+launch "SIMCTL_CHILD_GUBERNOS_JS=$PAGE_JS"
 wait_log 'mode online' 25 || fail "2. expected the Mac's page; log: $(shell_log | tail -3)"
+page_drawn "2. the Mac's page"
 wait_log 'mirror pulled changed=true' 30 || fail "2. the phone didn't pull its copy; log: $(shell_log | tail -3)"
 want=$(curl -sf "http://127.0.0.1:$PORT/api/mirror?since=0" | node -p 'JSON.parse(require("fs").readFileSync(0)).paths.length')
 have=$(find "$(data_dir)/mirror" -name '*.md' | wc -l | tr -d ' ')
@@ -78,8 +89,9 @@ sleep 3; shot 2-online; ok "2. paired → the Mac's page; the copy has all $have
 
 # 3. the server stopped: offline on the copy; a new task waits in the outbox
 stop_server
-launch SIMCTL_CHILD_GUBERNOS_SELFTEST=1
+launch SIMCTL_CHILD_GUBERNOS_SELFTEST=1 "SIMCTL_CHILD_GUBERNOS_JS=$PAGE_JS"
 wait_log 'mode offline ready=true mirror=true' 30 || fail "3. expected offline on the copy; log: $(shell_log | tail -3)"
+page_drawn "3. the offline app"
 for _ in $(seq 1 20); do grep -q 'Selftest from the iOS app' "$(data_dir)/gubernos-data/outbox.json" 2>/dev/null && break; sleep 1; done
 grep -q 'Selftest from the iOS app' "$(data_dir)/gubernos-data/outbox.json" 2>/dev/null || fail "3. the task made offline isn't in the outbox"
 [[ -z "$(grep -rl 'Selftest from the iOS app' "$(data_dir)/mirror" 2>/dev/null)" ]] || fail "3. the offline task was written into the Mac's copy"
@@ -87,8 +99,9 @@ shot 3-offline; ok "3. Mac away → offline on the copy; the new task waits for 
 
 # 4. the server back: the task arrives
 start_server
-launch
+launch "SIMCTL_CHILD_GUBERNOS_JS=$PAGE_JS"
 wait_log 'mode online' 25 || fail "4. expected the Mac's page again; log: $(shell_log | tail -3)"
+page_drawn "4. the Mac's page"
 for _ in $(seq 1 20); do grep -rlq 'Selftest from the iOS app' "$OUT/vault/10_tasks" 2>/dev/null && break; sleep 1; done
 grep -rlq 'Selftest from the iOS app' "$OUT/vault/10_tasks" || fail "4. the offline task didn't reach the server"
 [[ "$(cat "$(data_dir)/gubernos-data/outbox.json" 2>/dev/null || echo '[]')" == "[]" ]] || fail "4. the outbox didn't empty"

@@ -28,6 +28,8 @@ if [[ -z "${GUBERNOS_SHARE:-}" ]]; then
   else GUBERNOS_SHARE=false; echo "note: Share → Gubernos left out — sign in to Xcode (Settings → Accounts) once to add it"; fi
 fi
 export GUBERNOS_SHARE
+# TestFlight ships what's released: the web app from the checkout of gubernos main, not whatever is on dev
+if [[ "${1:-}" == testflight && -e "$HOME/gubernos-live/.git" ]]; then export GUBERNOS_APP="$HOME/gubernos-live" GUBERNOS_DIR="$HOME/gubernos-live"; fi
 ./scripts/build-web.sh
 ./scripts/make-icon.sh
 xcodegen generate --quiet
