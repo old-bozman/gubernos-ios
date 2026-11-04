@@ -81,7 +81,7 @@ struct AddWidget: Widget {
         .widgetURL(URL(string: "gubernos://add"))
         .containerBackground(for: .widget) { Color(red: 0.898, green: 0.216, blue: 0.169) }
     }
-    .configurationDisplayName("Add to \(Brand.name)")
+    .configurationDisplayName("Add to \(Brand.name)" as String) // a plain String: WidgetKit aborts on formatted text ("Formatted text for configurationDisplayName is not supported")
     .description("Opens quick add; shows what's on today and in the inbox.")
     .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
   }
@@ -108,7 +108,7 @@ struct ProtocolWidget: Widget {
         .widgetURL(URL(string: "gubernos://protocol"))
         .containerBackground(for: .widget) { Color(red: 0.12, green: 0.12, blue: 0.14) }
     }
-    .configurationDisplayName("\(Brand.name) Protocol")
+    .configurationDisplayName("\(Brand.name) Protocol" as String) // a plain String: WidgetKit aborts on formatted text ("Formatted text for configurationDisplayName is not supported")
     .description("Opens your AM / PM protocol and habits.")
     .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
   }

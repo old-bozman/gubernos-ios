@@ -50,7 +50,7 @@ struct NoteComplication: Widget {
         .widgetURL(URL(string: "gubernoswatch://record"))
         .containerBackground(.fill.tertiary, for: .widget)
     }
-    .configurationDisplayName("\(Brand.name) note")
+    .configurationDisplayName("\(Brand.name) note" as String) // a plain String: WidgetKit aborts on formatted text ("Formatted text for configurationDisplayName is not supported")
     .description("Tap to record a voice note for the inbox.")
     .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryRectangular, .accessoryInline])
   }

@@ -382,7 +382,7 @@ struct HabitsWidget: Widget {
         .widgetURL(URL(string: "gubernos://protocol"))
         .containerBackground(for: .widget) { Color(red: 0.12, green: 0.12, blue: 0.14) }
     }
-    .configurationDisplayName("\(Brand.name) Habits")
+    .configurationDisplayName("\(Brand.name) Habits" as String) // a plain String: WidgetKit aborts on formatted text ("Formatted text for configurationDisplayName is not supported")
     .description("The protocol on now: done x/y; tap a habit to check it off.")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular])
   }
