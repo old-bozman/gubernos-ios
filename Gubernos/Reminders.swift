@@ -95,11 +95,22 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
   }
 
   // show reminders while the app is open too
-  nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-    [.banner, .list, .sound]
+  // AICODE-NOTE: the completion-handler forms, called on the main thread, not the `async` ones: the system runs an async
+  // delegate's completion off the main thread, and UIKit aborts (-[UIApplication _performBlockAfterCATransactionCommitSynchronizes:]
+  // "Call must be made on main thread"): every tap on a notification crashed the app (2026-10-31, 2026-11-04).
+  nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completion: @escaping (UNNotificationPresentationOptions) -> Void) {
+    DispatchQueue.main.async { completion([.banner, .list, .sound]) }
   }
 
-  nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+  nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completion: @escaping () -> Void) {
+    nonisolated(unsafe) let response = response, completion = completion
+    Task { @MainActor in
+      await self.handle(response)
+      completion()
+    }
+  }
+
+  private nonisolated func handle(_ response: UNNotificationResponse) async {
     let info = response.notification.request.content.userInfo
     if Actions.all.contains(response.actionIdentifier) { await Actions.perform(response); return } // a button, here or on the watch
     // a push from the Mac (lib/apns.js) carries the page's url: "/#/task/<id>" → "#/task/<id>"
