@@ -4,7 +4,8 @@
 #   ./scripts/build.sh sim        … and build + run in the iPhone simulator
 #   ./scripts/build.sh device     … and build + install on the iPhone connected by cable (or on the same Wi-Fi, once paired)
 #   ./scripts/build.sh archive    … and a Release archive (.build/Gubernos.xcarchive), App Store signed — a dry run
-#   ./scripts/build.sh testflight … and upload that archive to App Store Connect → TestFlight (needs the app record there)
+#   ./scripts/build.sh testflight … and upload that archive to App Store Connect → TestFlight (needs the app record there);
+#                                 runs scripts/sim-test.sh first and stops if it fails
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$HERE"
@@ -61,6 +62,8 @@ fi
 # distribution signing needs the Account Holder: the team key, App Manager, may not); with the App Store Connect API key
 # (~/.config/gubernos/asc.json) altool uploads the exported .ipa, else Xcode's account uploads too.
 if [[ "${1:-}" == archive || "${1:-}" == testflight ]]; then
+  # people get what goes up: the simulator check first (fresh install, pairing, the offline copy, the outbox)
+  if [[ "$1" == testflight ]]; then ./scripts/sim-test.sh || { echo "✗ not uploaded: scripts/sim-test.sh failed"; exit 1; }; fi
   build="$(date +%Y%m%d%H%M)"
   kid=""
   if [[ -f ~/.config/gubernos/asc.json ]]; then # the team key (scripts/asc.mjs uses it too)

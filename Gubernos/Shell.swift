@@ -2,6 +2,9 @@ import SwiftUI
 import Combine
 import WidgetKit
 import Network
+import os
+
+private let log = Logger(subsystem: "app.gubernos", category: "shell") // scripts/sim-test.sh reads these
 
 // Which app to show: the Mac's (online) or the bundled one over the vault (offline). Re-checked whenever the app
 // comes to the foreground; the web view reloads only when the mode actually changes. While offline and on screen it
@@ -100,8 +103,9 @@ final class Shell: ObservableObject {
       // back online: first hand the Mac what was changed offline (Gubernos/Outbox.swift), then show its page
       if case .online(let base) = next { _ = await Outbox.flush(to: base, dataDir: vault.dataDir); await Push.sendToken(base: base); Task.detached { await WatchLink.processNotes() } } // watch notes that waited for the Mac
       if next != mode { mode = next }
+      log.notice("mode \(next == .offline ? "offline" : "online", privacy: .public) ready=\(self.vault.isReady) mirror=\(self.vault.isMirror)")
       // no folder of its own: refresh the copy the phone runs on offline (Gubernos/Mirror.swift), in the background
-      if case .online = next, vault.folder == nil { Task { if await Mirror.pull() { self.vault.mirrorUpdated() } } }
+      if case .online = next, vault.folder == nil { Task { let changed = await Mirror.pull(); if changed { self.vault.mirrorUpdated() }; log.notice("mirror pulled changed=\(changed)") } }
       keepLooking()
     }
   }

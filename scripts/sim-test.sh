@@ -1,0 +1,99 @@
+#!/bin/bash
+# Before every TestFlight upload: the iPhone app in its own simulator against a throwaway Mac server (a fresh vault from
+# the gubernos kit, never the owner's). Checks what a new person goes through:
+#   1. a fresh install, no Mac            → the setup screen (offline, nothing to show)
+#   2. paired to the server               → the Mac's page; the phone pulls its copy of the vault (Mirror.swift)
+#   3. the server stopped                 → offline on that copy; a task made offline waits in the outbox
+#   4. the server back                    → the task reaches the server's vault, the outbox empties
+# Screenshots of each step go to the printed folder. Exit 1 on the first failed check.
+#   scripts/sim-test.sh            (builds first: scripts/build.sh sim)
+#   scripts/sim-test.sh --no-build
+set -euo pipefail
+cd "$(dirname "$0")/.."
+GUB="${GUBERNOS_DIR:-$HOME/dev/gubernos}"
+OUT="$(mktemp -d "${TMPDIR:-/tmp}/gubernos-simtest.XXXXXX")"
+PORT=4795 NAME="Gubernos sim-test" APP=.build/dd/Build/Products/Debug-iphonesimulator/Gubernos.app
+fail() { echo "✗ $1"; echo "  screenshots and logs: $OUT"; stop_server; exit 1; }
+ok() { echo "✓ $1"; }
+
+[[ "${1:-}" == --no-build ]] || ./scripts/build.sh sim >/dev/null
+[[ -d "$APP" ]] || fail "no simulator build at $APP"
+
+# its own simulator, so the owner's simulators keep their state
+dev=$(xcrun simctl list devices available | grep -F "$NAME (" | grep -oE '[0-9A-F-]{36}' | head -1 || true)
+if [[ -z "$dev" ]]; then
+  type=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [0-9]+( Pro)?' ) # the model of an iPhone simulator this Xcode has
+  dev=$(xcrun simctl create "$NAME" "$type")
+fi
+xcrun simctl boot "$dev" 2>/dev/null || true
+xcrun simctl bootstatus "$dev" -b >/dev/null
+
+# the server: a fresh kit vault in $OUT
+SERVER_PID=""
+start_server() {
+  ( cd "$GUB" && GUBERNOS_VAULT="$OUT/vault" GUBERNOS_DATA_DIR="$OUT/data" GUBERNOS_CONFIG_DIR="$OUT/config" GUBERNOS_PAIR_FILE="$OUT/data/pair.json" \
+    GUBERNOS_BACKUP_DIR="$OUT/backups" GUBERNOS_NO_NOTIFY=1 GUBERNOS_MAC_FOCUS=0 GUBERNOS_FEEDBACK_RELAY= GUBERNOS_FEEDBACK_INBOX= GUBERNOS_PUSH_RELAY= \
+    PORT=$PORT GUBERNOS_PROXY_PORT=$((PORT + 1)) HOST=127.0.0.1 exec node server.js >> "$OUT/server.log" 2>&1 ) &
+  SERVER_PID=$!
+  for _ in $(seq 1 50); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/api/settings" && return 0; sleep 0.2; done
+  fail "the test server didn't start (see $OUT/server.log)"
+}
+stop_server() { if [[ -n "$SERVER_PID" ]]; then kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; fi; SERVER_PID=""; }
+trap stop_server EXIT
+node "$GUB/scripts/kit.mjs" vault --vault "$OUT/vault" --name Tester >/dev/null
+mkdir -p "$OUT/data" "$OUT/config"
+
+since=""
+launch() { # launch [ENV=VALUE…]: (re)start the app; logs after this point are its own
+  xcrun simctl terminate "$dev" app.gubernos 2>/dev/null || true
+  since=$(date '+%Y-%m-%d %H:%M:%S')
+  env "$@" xcrun simctl launch "$dev" app.gubernos >/dev/null
+}
+shell_log() { xcrun simctl spawn "$dev" log show --start "$since" --style compact --predicate 'subsystem == "app.gubernos" AND category == "shell"' 2>/dev/null | grep -oE '(mode|mirror) .*' || true; }
+wait_log() { # wait_log PATTERN SECONDS
+  for _ in $(seq 1 "$2"); do shell_log | grep -qE "$1" && return 0; sleep 1; done
+  return 1
+}
+shot() { xcrun simctl io "$dev" screenshot "$OUT/$1.png" >/dev/null 2>&1 || true; }
+data_dir() { echo "$(xcrun simctl get_app_container "$dev" app.gubernos data)/Library/Application Support"; }
+
+# 1. fresh install, no Mac
+xcrun simctl uninstall "$dev" app.gubernos 2>/dev/null || true
+xcrun simctl install "$dev" "$APP"
+xcrun simctl spawn "$dev" defaults delete app.gubernos 2>/dev/null || true
+launch
+wait_log 'mode offline ready=false' 25 || fail "1. fresh install: expected the setup screen (offline, nothing to show); log: $(shell_log | tail -3)"
+shot 1-setup; ok "1. fresh install, no Mac → the setup screen"
+
+# 2. paired to the server: its page, and the copy for offline
+start_server
+xcrun simctl spawn "$dev" defaults write app.gubernos macAddress "http://127.0.0.1:$PORT"
+launch
+wait_log 'mode online' 25 || fail "2. expected the Mac's page; log: $(shell_log | tail -3)"
+wait_log 'mirror pulled changed=true' 30 || fail "2. the phone didn't pull its copy; log: $(shell_log | tail -3)"
+want=$(curl -sf "http://127.0.0.1:$PORT/api/mirror?since=0" | node -p 'JSON.parse(require("fs").readFileSync(0)).paths.length')
+have=$(find "$(data_dir)/mirror" -name '*.md' | wc -l | tr -d ' ')
+[[ "$have" == "$want" ]] || fail "2. the copy has $have files, the server $want"
+sleep 3; shot 2-online; ok "2. paired → the Mac's page; the copy has all $have files"
+
+# 3. the server stopped: offline on the copy; a new task waits in the outbox
+stop_server
+launch SIMCTL_CHILD_GUBERNOS_SELFTEST=1
+wait_log 'mode offline ready=true mirror=true' 30 || fail "3. expected offline on the copy; log: $(shell_log | tail -3)"
+for _ in $(seq 1 20); do grep -q 'Selftest from the iOS app' "$(data_dir)/gubernos-data/outbox.json" 2>/dev/null && break; sleep 1; done
+grep -q 'Selftest from the iOS app' "$(data_dir)/gubernos-data/outbox.json" 2>/dev/null || fail "3. the task made offline isn't in the outbox"
+[[ -z "$(grep -rl 'Selftest from the iOS app' "$(data_dir)/mirror" 2>/dev/null)" ]] || fail "3. the offline task was written into the Mac's copy"
+shot 3-offline; ok "3. Mac away → offline on the copy; the new task waits for the Mac"
+
+# 4. the server back: the task arrives
+start_server
+launch
+wait_log 'mode online' 25 || fail "4. expected the Mac's page again; log: $(shell_log | tail -3)"
+for _ in $(seq 1 20); do grep -rlq 'Selftest from the iOS app' "$OUT/vault/10_tasks" 2>/dev/null && break; sleep 1; done
+grep -rlq 'Selftest from the iOS app' "$OUT/vault/10_tasks" || fail "4. the offline task didn't reach the server"
+[[ "$(cat "$(data_dir)/gubernos-data/outbox.json" 2>/dev/null || echo '[]')" == "[]" ]] || fail "4. the outbox didn't empty"
+sleep 2; shot 4-back; ok "4. Mac back → the task reached it, the outbox is empty"
+
+stop_server
+xcrun simctl terminate "$dev" app.gubernos 2>/dev/null || true
+echo "all good · screenshots: $OUT"
