@@ -10,6 +10,19 @@ enum Mirror {
 
   static func hasFiles() -> Bool { ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).contains { !$0.hasPrefix(".") } }
 
+  // files gone on the Mac (done → archived, moved, deleted) leave the copy; true when one did
+  private static func drop(notIn keep: Set<String>, root: String) -> Bool {
+    let fm = FileManager.default
+    var gone = false
+    if let e = fm.enumerator(at: dir, includingPropertiesForKeys: nil) {
+      for case let url as URL in e where url.pathExtension == "md" {
+        let rel = String(url.standardizedFileURL.path.dropFirst(root.count + 1))
+        if !keep.contains(rel) { try? fm.removeItem(at: url); gone = true }
+      }
+    }
+    return gone
+  }
+
   // true when the copy changed
   static func pull() async -> Bool {
     let d = UserDefaults.standard, fm = FileManager.default
@@ -34,14 +47,7 @@ enum Mirror {
       if let m = f["mtime"] as? Double { try? fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: m / 1000)], ofItemAtPath: url.path) }
       changed = true
     }
-    // files gone on the Mac (done → archived, moved, deleted) leave the copy
-    let keep = Set(paths)
-    if let e = fm.enumerator(at: dir, includingPropertiesForKeys: nil) {
-      for case let url as URL in e where url.pathExtension == "md" {
-        let rel = String(url.standardizedFileURL.path.dropFirst(root.count + 1))
-        if !keep.contains(rel) { try? fm.removeItem(at: url); changed = true }
-      }
-    }
+    if drop(notIn: Set(paths), root: root) { changed = true }
     d.set(now - 5000, forKey: sinceKey)
     if full { d.set(Date().timeIntervalSince1970, forKey: fullKey) }
     return changed
