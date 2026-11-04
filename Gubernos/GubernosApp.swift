@@ -1,7 +1,8 @@
 // Gubernos for iPhone: a native shell around the Gubernos web app (gubernos).
 // Online — the Mac answers at its address (Tailscale): the shell shows the Mac's app, exactly like the home-screen web app.
 // Offline — the shell shows the copy of the app bundled inside (web/local.html) over the vault folder in iCloud that the
-// owner picked; reading works fully, saving is limited to new tasks and notes (see gubernos local/shims/fs.js).
+// owner picked, or else over the copy of the vault the Mac handed over (Gubernos/Mirror.swift); reading works fully,
+// changes wait for the Mac (see gubernos local/boot.js).
 import SwiftUI
 import UserNotifications
 import WidgetKit

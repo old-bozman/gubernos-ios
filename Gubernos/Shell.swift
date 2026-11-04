@@ -100,6 +100,8 @@ final class Shell: ObservableObject {
       // back online: first hand the Mac what was changed offline (Gubernos/Outbox.swift), then show its page
       if case .online(let base) = next { _ = await Outbox.flush(to: base, dataDir: vault.dataDir); await Push.sendToken(base: base); Task.detached { await WatchLink.processNotes() } } // watch notes that waited for the Mac
       if next != mode { mode = next }
+      // no folder of its own: refresh the copy the phone runs on offline (Gubernos/Mirror.swift), in the background
+      if case .online = next, vault.folder == nil { Task { if await Mirror.pull() { self.vault.mirrorUpdated() } } }
       keepLooking()
     }
   }

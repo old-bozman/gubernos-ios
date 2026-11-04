@@ -15,7 +15,12 @@ func appDataDir() -> URL {
 final class VaultStore: ObservableObject {
   @Published private(set) var folder: URL?
   @Published private(set) var lastError: String?
-  var isReady: Bool { folder != nil }
+  // no folder picked, but the Mac has handed over its copy (Gubernos/Mirror.swift): offline the app runs over that
+  @Published private(set) var mirrored = Mirror.hasFiles()
+  var offlineFolder: URL? { folder ?? (mirrored ? Mirror.dir : nil) }
+  var isMirror: Bool { folder == nil && mirrored }
+  var isReady: Bool { offlineFolder != nil }
+  func mirrorUpdated() { mirrored = Mirror.hasFiles() }
   private let key = "vaultBookmark"
   nonisolated var cacheFile: URL { dataDir.deletingLastPathComponent().appendingPathComponent("vault-cache.json") }
   let dataDir = appDataDir()

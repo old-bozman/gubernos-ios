@@ -66,10 +66,12 @@ struct SettingsView: View {
           Text("The address of \(Brand.name) on your Mac (Tailscale). When it answers, you get the full app — agents, chat, voice, Google. Otherwise the phone works from the folder below." + (AppGroup.token.isEmpty ? " Easiest: on the Mac open Settings → Connections → Pair a device and point this iPhone's Camera at the code — it fills this in." : " Paired with the Mac ✓"))
         }
         Section {
-          Text(shell.vault.folder?.lastPathComponent ?? "Not chosen").foregroundStyle(.secondary)
-          Button("Choose another folder") { picking = true }
-        } header: { Text("System folder in iCloud") } footer: {
-          Text("Without the Mac the phone reads everything here and can save new tasks and notes; other changes need the Mac.")
+          Text(shell.vault.folder?.lastPathComponent ?? (shell.vault.isMirror ? "A copy from your Mac" : "Not chosen")).foregroundStyle(.secondary)
+          Button(shell.vault.folder == nil ? "Use a folder in iCloud instead" : "Choose another folder") { picking = true }
+        } header: { Text("Your files when the Mac is away") } footer: {
+          Text(shell.vault.folder == nil
+            ? "The phone keeps a copy of your files from the Mac and works from it when the Mac can't be reached; changes made then go to the Mac when it's back. Only if your files are in iCloud: pick that folder."
+            : "Without the Mac the phone reads everything here and can save new tasks and notes; other changes need the Mac.")
         }
         Section {
           Toggle("Reminders on this iPhone", isOn: Binding(get: { Reminders.enabled }, set: { Reminders.enabled = $0 }))

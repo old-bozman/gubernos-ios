@@ -78,17 +78,20 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
   @MainActor
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
     guard let body = message.body as? [String: Any], let op = body["op"] as? String else { return (nil, "bad message") }
-    let vault = shell.vault.folder, data = shell.vault.dataDir
+    let vault = shell.vault.offlineFolder, data = shell.vault.dataDir
+    // the copy from the Mac (Gubernos/Mirror.swift) is the Mac's to write: a change made offline waits in the outbox
+    let mirrorOnly = shell.vault.isMirror ? "kept for the Mac: this is its copy" : nil
     switch op {
     case "load":
       guard let vault else { return (nil, "no vault folder chosen") }
       let cache = shell.vault.cacheFile
       let (files, pending) = await Task.detached { VaultStore.loadMarkdown(at: vault, cache: cache) }.value
       let settings = await Task.detached { VaultStore.loadData(at: data) }.value
-      return (["vault": files, "data": settings, "config": NSNull(), "pending": pending], nil)
+      return (["vault": files, "data": settings, "config": NSNull(), "pending": pending, "mirror": shell.vault.isMirror], nil)
     case "write":
       guard let path = body["path"] as? String, let text = body["text"] as? String else { return (nil, "bad write") }
       let base = body["base"] as? Double // the mtime (ms) of the version the page edited
+      if let mirrorOnly, path.hasPrefix("/vault/") { return (nil, mirrorOnly) }
       do { try await Task.detached { try VaultStore.write(path: path, text: text, vault: vault, data: data, base: base) }.value; return (["ok": true], nil) }
       catch { return (nil, error.localizedDescription) }
     case "refresh": // files changed elsewhere since the page last looked
@@ -97,6 +100,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
       let (files, paths) = await Task.detached { VaultStore.refresh(at: vault, since: since) }.value
       return (["files": files, "paths": paths], nil)
     case "move":
+      if let mirrorOnly { return (nil, mirrorOnly) }
       guard let vault, let from = body["from"] as? String, let to = body["to"] as? String else { return (nil, "bad move") }
       do { try await Task.detached { try VaultStore.move(from: from, to: to, vault: vault) }.value; return (["ok": true], nil) }
       catch { return (nil, error.localizedDescription) }
