@@ -5,6 +5,8 @@
 #   2. paired to the server               → the Mac's page renders; the phone pulls its copy of the vault (Mirror.swift)
 #   3. the server stopped                 → the offline app renders on that copy; a task made offline waits in the outbox
 #   4. the server back                    → the task reaches the server's vault, the outbox empties
+#   5. nothing crashed                    → no crash report from the app or its widgets (iOS loads the widgets on install;
+#                                           a widget that aborts leaves every widget of the app blank)
 # Screenshots of each step go to the printed folder. Exit 1 on the first failed check.
 #   scripts/sim-test.sh            (builds first: scripts/build.sh sim)
 #   scripts/sim-test.sh --no-build
@@ -13,8 +15,12 @@ cd "$(dirname "$0")/.."
 GUB="${GUBERNOS_DIR:-$HOME/dev/gubernos}"
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/gubernos-simtest.XXXXXX")"
 PORT=4795 NAME="Gubernos sim-test" APP=.build/dd/Build/Products/Debug-iphonesimulator/Gubernos.app
+SERVER_PID=""
+stop_server() { if [[ -n "$SERVER_PID" ]]; then kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; fi; SERVER_PID=""; }
+trap stop_server EXIT
 fail() { echo "✗ $1"; echo "  screenshots and logs: $OUT"; stop_server; exit 1; }
 ok() { echo "✓ $1"; }
+touch "$OUT/.start" # crash reports newer than this are this run's (step 5)
 
 [[ "${1:-}" == --no-build ]] || ./scripts/build.sh sim >/dev/null
 [[ -d "$APP" ]] || fail "no simulator build at $APP"
@@ -29,7 +35,6 @@ xcrun simctl boot "$dev" 2>/dev/null || true
 xcrun simctl bootstatus "$dev" -b >/dev/null
 
 # the server: a fresh kit vault in $OUT
-SERVER_PID=""
 start_server() {
   ( cd "$GUB" && GUBERNOS_VAULT="$OUT/vault" GUBERNOS_DATA_DIR="$OUT/data" GUBERNOS_CONFIG_DIR="$OUT/config" GUBERNOS_PAIR_FILE="$OUT/data/pair.json" \
     GUBERNOS_BACKUP_DIR="$OUT/backups" GUBERNOS_NO_NOTIFY=1 GUBERNOS_MACCAL_BIN=/nonexistent GUBERNOS_TRIAGE=0 GUBERNOS_CLAUDE_BIN=/nonexistent GUBERNOS_CODEX_BIN=/nonexistent GUBERNOS_GEMINI_BIN=/nonexistent GUBERNOS_STT_PYTHON=/nonexistent GUBERNOS_MAC_FOCUS=0 GUBERNOS_FEEDBACK_RELAY= GUBERNOS_FEEDBACK_INBOX= GUBERNOS_PUSH_RELAY= \
@@ -38,8 +43,6 @@ start_server() {
   for _ in $(seq 1 50); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/api/settings" && return 0; sleep 0.2; done
   fail "the test server didn't start (see $OUT/server.log)"
 }
-stop_server() { if [[ -n "$SERVER_PID" ]]; then kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; fi; SERVER_PID=""; }
-trap stop_server EXIT
 node "$GUB/scripts/kit.mjs" vault --vault "$OUT/vault" --name Tester >/dev/null
 mkdir -p "$OUT/data" "$OUT/config"
 
@@ -109,4 +112,13 @@ sleep 2; shot 4-back; ok "4. Mac back → the task reached it, the outbox is emp
 
 stop_server
 xcrun simctl terminate "$dev" app.gubernos 2>/dev/null || true
+
+# 5. nothing crashed: the simulator's crash reports land in the Mac's DiagnosticReports, with the simulator's id inside
+sleep 5 # the report is written a moment after the crash
+crashed=$(find "$HOME/Library/Logs/DiagnosticReports" -name 'Gubernos*.ips' -newer "$OUT/.start" -exec grep -l "$dev" {} + 2>/dev/null || true)
+if [[ -n "$crashed" ]]; then
+  cp $crashed "$OUT/" 2>/dev/null || true
+  fail "5. crashed: $(echo "$crashed" | xargs -n1 basename | tr '\n' ' ')(reports copied to the folder)"
+fi
+ok "5. nothing crashed (app, widgets)"
 echo "all good · screenshots: $OUT"
