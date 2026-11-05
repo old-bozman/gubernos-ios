@@ -32,7 +32,7 @@ xcrun simctl bootstatus "$dev" -b >/dev/null
 SERVER_PID=""
 start_server() {
   ( cd "$GUB" && GUBERNOS_VAULT="$OUT/vault" GUBERNOS_DATA_DIR="$OUT/data" GUBERNOS_CONFIG_DIR="$OUT/config" GUBERNOS_PAIR_FILE="$OUT/data/pair.json" \
-    GUBERNOS_BACKUP_DIR="$OUT/backups" GUBERNOS_NO_NOTIFY=1 GUBERNOS_TRIAGE=0 GUBERNOS_CLAUDE_BIN=/nonexistent GUBERNOS_CODEX_BIN=/nonexistent GUBERNOS_GEMINI_BIN=/nonexistent GUBERNOS_STT_PYTHON=/nonexistent GUBERNOS_MAC_FOCUS=0 GUBERNOS_FEEDBACK_RELAY= GUBERNOS_FEEDBACK_INBOX= GUBERNOS_PUSH_RELAY= \
+    GUBERNOS_BACKUP_DIR="$OUT/backups" GUBERNOS_NO_NOTIFY=1 GUBERNOS_MACCAL_BIN=/nonexistent GUBERNOS_TRIAGE=0 GUBERNOS_CLAUDE_BIN=/nonexistent GUBERNOS_CODEX_BIN=/nonexistent GUBERNOS_GEMINI_BIN=/nonexistent GUBERNOS_STT_PYTHON=/nonexistent GUBERNOS_MAC_FOCUS=0 GUBERNOS_FEEDBACK_RELAY= GUBERNOS_FEEDBACK_INBOX= GUBERNOS_PUSH_RELAY= \
     PORT=$PORT GUBERNOS_PROXY_PORT=$((PORT + 1)) HOST=127.0.0.1 exec node server.js >> "$OUT/server.log" 2>&1 ) &
   SERVER_PID=$!
   for _ in $(seq 1 50); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/api/settings" && return 0; sleep 0.2; done
