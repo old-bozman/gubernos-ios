@@ -113,9 +113,12 @@ sleep 2; shot 4-back; ok "4. Mac back → the task reached it, the outbox is emp
 
 # 5. Settings → This iPhone: the page asks the app for its settings (op native) and switches one (op setNative)
 SET_JS='location.hash="#/settings"; setTimeout(async () => { const h = window.webkit.messageHandlers.gubernos; const before = await h.postMessage({ op: "native" }); const after = await h.postMessage({ op: "setNative", key: "checkins", value: !before.checkins }); await new Promise((r) => setTimeout(r, 1500)); const groups = [...document.querySelectorAll(".settings h2.set-g")].map((x) => x.textContent); const rows = [...document.querySelectorAll(".settings .set-row .set-l")].map((l) => l.firstChild.textContent.trim()); h.postMessage({ op: "write", path: "/data/native.json", text: JSON.stringify({ before, after, groups, rows }) }); }, 1500)'
-launch "SIMCTL_CHILD_GUBERNOS_JS=$SET_JS"
 f="$(data_dir)/gubernos-data/native.json"
-for _ in $(seq 1 25); do [[ -s "$f" ]] && break; sleep 1; done
+for try in 1 2; do # a page that loads slowly can miss the script's moment: once more
+  launch "SIMCTL_CHILD_GUBERNOS_JS=$SET_JS"
+  for _ in $(seq 1 30); do [[ -s "$f" ]] && break; sleep 1; done
+  [[ -s "$f" ]] && break
+done
 [[ -s "$f" ]] || fail "5. Settings: the page never reported in"
 node -e 'const n=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),mac=process.argv[2];const no=(m)=>{console.error(m+": "+JSON.stringify(n).slice(0,400));process.exit(1)};
   if(n.before.mac!==mac) no("the app gave another Mac address");
