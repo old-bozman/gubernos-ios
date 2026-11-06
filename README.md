@@ -98,7 +98,7 @@ its own Mac address (Edit Widget).
 First launch: **Start a new system** (an empty folder picked or made in the Files picker gets the starter kit from
 the gubernos repo's `kit/` — `web/kit.json`; no Mac needed) or **Use my existing folder** (Obsidian's iCloud folder → the system folder, or
 wherever the vault is), and in ⚙ (or the web app's Settings → iPhone app) the Mac address, e.g.
-`https://<your-mac>.<tailnet>.ts.net` — or scan the code in the Mac's Settings → Connections → Pair a device.
+`https://<your-mac>.<tailnet>.ts.net` — or scan the code in the Mac's Settings → Your Mac → iPhone and other devices → Show code.
 
 The product name people see is one build setting, `APP_NAME` in project.yml (home screen, Share sheet, watch, Siri);
 the web app's is the `application-name` meta in gubernos `public/index.html`. Every target has a `PrivacyInfo.xcprivacy`

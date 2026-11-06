@@ -23,7 +23,7 @@ struct SetupView: View {
         }.padding(.horizontal)
         VStack(spacing: 6) {
           Text("Already set up?").font(.subheadline.bold())
-          Text("On the Mac open Settings → Connections → Connect your iPhone and point this iPhone's Camera at the code.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          Text("On the Mac open Settings → Your Mac → iPhone and other devices → Connect your iPhone and point this iPhone's Camera at the code.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
           Button("Mac address…") { shell.showSettings = true }.font(.subheadline)
         }.padding(.horizontal).padding(.top, 8)
         Divider().padding(.horizontal, 40).padding(.vertical, 6)
@@ -49,7 +49,8 @@ struct SetupView: View {
   }
 }
 
-// Settings of the shell itself (the web app has its own Settings screen).
+// The connection: the Mac's address and the files used when the Mac is away. The app's other settings (notifications,
+// voice without the Mac) are on the page's Settings → This iPhone (WebView.swift ops native / setNative).
 struct SettingsView: View {
   @EnvironmentObject var shell: Shell
   @Environment(\.dismiss) private var dismiss
@@ -63,7 +64,7 @@ struct SettingsView: View {
             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
           if AppGroup.token.isEmpty { Link("Set up \(Brand.name) on your Mac…", destination: Brand.install) }
         } header: { Text("Mac") } footer: {
-          Text("The address of \(Brand.name) on your Mac (Tailscale). When it answers, you get the full app — agents, chat, voice, Google. Otherwise the phone works from the folder below." + (AppGroup.token.isEmpty ? " Easiest: on the Mac open Settings → Connections → Connect your iPhone and point this iPhone's Camera at the code — it fills this in." : " Paired with the Mac ✓"))
+          Text("The address of \(Brand.name) on your Mac (Tailscale). When it answers, you get the full app — agents, chat, voice, Google. Otherwise the phone works from the folder below." + (AppGroup.token.isEmpty ? " Easiest: on the Mac open Settings → Your Mac → iPhone and other devices → Connect your iPhone and point this iPhone's Camera at the code — it fills this in." : " Paired with the Mac ✓"))
         }
         Section {
           Text(shell.vault.folder?.lastPathComponent ?? (shell.vault.isMirror ? "A copy from your Mac" : "Not chosen")).foregroundStyle(.secondary)
@@ -73,24 +74,9 @@ struct SettingsView: View {
             ? "The phone keeps a copy of your files from the Mac and works from it when the Mac can't be reached; changes made then go to the Mac when it's back. Only if your files are in iCloud: pick that folder."
             : "Without the Mac the phone reads everything here and can save new tasks and notes; other changes need the Mac.")
         }
-        Section {
-          Toggle("Reminders on this iPhone", isOn: Binding(get: { Reminders.enabled }, set: { Reminders.enabled = $0 }))
-          Toggle("Morning plan & evening check-in", isOn: Binding(get: { Reminders.checkins }, set: { Reminders.checkins = $0 }))
-          Toggle("Agent finished or blocked", isOn: Binding(get: { AgentWatch.enabled }, set: { AgentWatch.enabled = $0 }))
-        } footer: {
-          Text("They ring from the phone itself, even without the Mac or network; the icon shows the Today count. \"Agent finished\" comes when iOS lets the app look at the Mac in the background — minutes to hours later, not instantly. If the home-screen web app also notifies you, turn off \"Reminder pushes\" and \"Morning & evening pushes from the Mac\" in the web app's Settings to avoid doubles.")
-        }
-        Section {
-          Picker("Language", selection: Binding(get: { Speech.language }, set: { Speech.language = $0 })) {
-            ForEach(Speech.languages, id: \.id) { Text($0.name).tag($0.id) }
-            if !Speech.languages.contains(where: { $0.id == Speech.language }) { Text(Speech.language).tag(Speech.language) }
-          }
-        } header: { Text("Voice without the Mac") } footer: {
-          Text("Without the Mac the mic uses the iPhone's own speech recognition, on the phone. It needs one language; with the Mac, voice understands any.")
-        }
         Section { Text("Version \(Bundle.main.shortVersion)").foregroundStyle(.secondary) }
       }
-      .navigationTitle("iPhone app")
+      .navigationTitle("Connection")
       .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss(); shell.resolveMode() } } }
       .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
         if case .success(let url) = result { shell.vault.choose(url) }

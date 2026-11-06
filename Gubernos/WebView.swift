@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 // The web app in a WKWebView. Bundled pages are served from the app's web/ folder under app://local/ (a real origin,
 // so ES modules and the import map work). The page talks to the shell through window.webkit.messageHandlers.gubernos
 // (postMessage → a Promise with the reply): load (offline: the vault's files), write (offline: a new file),
-// settings (open the native settings sheet; works on the Mac's page too).
+// native / setNative (the app's own settings for the page's Settings → This iPhone), settings (the sheet for the Mac's
+// address and the files folder; works on the Mac's page too).
 struct WebView: UIViewRepresentable {
   enum Start: Equatable { case remote(URL), bundled }
   let start: Start
@@ -18,7 +19,7 @@ struct WebView: UIViewRepresentable {
     let config = WKWebViewConfiguration()
     config.setURLSchemeHandler(BundleScheme(), forURLScheme: "app")
     config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "gubernos")
-    config.userContentController.addUserScript(WKUserScript(source: "window.gubernosNative = { platform: 'ios', version: '\(Bundle.main.shortVersion)', speech: true };",
+    config.userContentController.addUserScript(WKUserScript(source: "window.gubernosNative = { platform: 'ios', version: '\(Bundle.main.shortVersion)', speech: true, settings: true };",
                                                             injectionTime: .atDocumentStart, forMainFrameOnly: true))
     config.allowsInlineMediaPlayback = true
     config.mediaTypesRequiringUserActionForPlayback = []
@@ -36,6 +37,7 @@ struct WebView: UIViewRepresentable {
     web.scrollView.backgroundColor = bg
     web.underPageBackgroundColor = bg
     shell.readPageColor = { [weak web, weak bridge = context.coordinator] in if let web { bridge?.readPageColor(web) } }
+    shell.settingsClosed = { [weak web] in web?.evaluateJavaScript("window.gubernosNativeChanged && window.gubernosNativeChanged()") }
     context.coordinator.web = web
     Speech.shared.send = { [weak web] msg in // heard text → the offline page (gubernos app.js, device voice)
       guard let data = try? JSONSerialization.data(withJSONObject: msg), let json = String(data: data, encoding: .utf8) else { return }
@@ -141,12 +143,33 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
       AppGroup.counts = AppGroup.Counts(today: n("today"), inbox: n("inbox"), overdue: n("overdue"), at: Date())
       WidgetCenter.shared.reloadTimelines(ofKind: "Add")
       return (["ok": true], nil)
+    case "native": // Settings → This iPhone (gubernos app.js nativeSettingsHtml)
+      return (nativeSettings(), nil)
+    case "setNative":
+      guard let key = body["key"] as? String else { return (nil, "bad setNative") }
+      switch key {
+      case "reminders": Reminders.enabled = body["value"] as? Bool ?? true
+      case "checkins": Reminders.checkins = body["value"] as? Bool ?? true
+      case "agents": AgentWatch.enabled = body["value"] as? Bool ?? true
+      case "language": if let l = body["value"] as? String, !l.isEmpty { Speech.language = l }
+      default: return (nil, "unknown setting \(key)")
+      }
+      return (nativeSettings(), nil)
     case "settings":
       shell.showSettings = true
       return (["ok": true], nil)
     default:
       return (nil, "unknown op \(op)")
     }
+  }
+
+  @MainActor
+  private func nativeSettings() -> [String: Any] {
+    var langs = Speech.languages.map { ["id": $0.id, "name": $0.name] }
+    if !Speech.languages.contains(where: { $0.id == Speech.language }) { langs.append(["id": Speech.language, "name": Speech.language]) }
+    return ["mac": shell.macAddress, "paired": !AppGroup.token.isEmpty, "folder": shell.vault.folder?.lastPathComponent ?? NSNull(),
+            "reminders": Reminders.enabled, "checkins": Reminders.checkins, "agents": AgentWatch.enabled,
+            "language": Speech.language, "languages": langs, "version": Bundle.main.shortVersion]
   }
 
   // voice on the Mac's page: let the page use the mic (iOS still asks the owner once, with NSMicrophoneUsageDescription)

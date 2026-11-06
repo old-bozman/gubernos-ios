@@ -5,7 +5,8 @@
 #   2. paired to the server               → the Mac's page renders; the phone pulls its copy of the vault (Mirror.swift)
 #   3. the server stopped                 → the offline app renders on that copy; a task made offline waits in the outbox
 #   4. the server back                    → the task reaches the server's vault, the outbox empties
-#   5. nothing crashed                    → no crash report from the app or its widgets (iOS loads the widgets on install;
+#   5. Settings                           → This iPhone shows the app's own settings, and a change reaches the app
+#   6. nothing crashed                    → no crash report from the app or its widgets (iOS loads the widgets on install;
 #                                           a widget that aborts leaves every widget of the app blank)
 # Screenshots of each step go to the printed folder. Exit 1 on the first failed check.
 #   scripts/sim-test.sh            (builds first: scripts/build.sh sim)
@@ -110,15 +111,29 @@ grep -rlq 'Selftest from the iOS app' "$OUT/vault/10_tasks" || fail "4. the offl
 [[ "$(cat "$(data_dir)/gubernos-data/outbox.json" 2>/dev/null || echo '[]')" == "[]" ]] || fail "4. the outbox didn't empty"
 sleep 2; shot 4-back; ok "4. Mac back → the task reached it, the outbox is empty"
 
+# 5. Settings → This iPhone: the page asks the app for its settings (op native) and switches one (op setNative)
+SET_JS='location.hash="#/settings"; setTimeout(async () => { const h = window.webkit.messageHandlers.gubernos; const before = await h.postMessage({ op: "native" }); const after = await h.postMessage({ op: "setNative", key: "checkins", value: !before.checkins }); await new Promise((r) => setTimeout(r, 1500)); const groups = [...document.querySelectorAll(".settings h2.set-g")].map((x) => x.textContent); const rows = [...document.querySelectorAll(".settings .set-row .set-l")].map((l) => l.firstChild.textContent.trim()); h.postMessage({ op: "write", path: "/data/native.json", text: JSON.stringify({ before, after, groups, rows }) }); }, 1500)'
+launch "SIMCTL_CHILD_GUBERNOS_JS=$SET_JS"
+f="$(data_dir)/gubernos-data/native.json"
+for _ in $(seq 1 25); do [[ -s "$f" ]] && break; sleep 1; done
+[[ -s "$f" ]] || fail "5. Settings: the page never reported in"
+node -e 'const n=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),mac=process.argv[2];const no=(m)=>{console.error(m+": "+JSON.stringify(n).slice(0,400));process.exit(1)};
+  if(n.before.mac!==mac) no("the app gave another Mac address");
+  if(n.after.checkins===n.before.checkins) no("the switch didn’t reach the app");
+  if(n.groups[0]!=="This iPhone") no("no This iPhone group");
+  for(const r of ["Mac","Reminders","Voice without the Mac"]) if(!n.rows.includes(r)) no("no "+r+" row");
+  for(const r of ["Model","Calendar","iPhone and other devices"]) if(n.rows.includes(r)) no(r+" shows on the phone");' "$f" "http://127.0.0.1:$PORT" || fail "5. Settings → This iPhone"
+sleep 1; shot 5-settings; ok "5. Settings → This iPhone: the app's own settings, changed from the page; the Mac's stay on the Mac"
+
 stop_server
 xcrun simctl terminate "$dev" app.gubernos 2>/dev/null || true
 
-# 5. nothing crashed: the simulator's crash reports land in the Mac's DiagnosticReports, with the simulator's id inside
+# 6. nothing crashed: the simulator's crash reports land in the Mac's DiagnosticReports, with the simulator's id inside
 sleep 5 # the report is written a moment after the crash
 crashed=$(find "$HOME/Library/Logs/DiagnosticReports" -name 'Gubernos*.ips' -newer "$OUT/.start" -exec grep -l "$dev" {} + 2>/dev/null || true)
 if [[ -n "$crashed" ]]; then
   cp $crashed "$OUT/" 2>/dev/null || true
-  fail "5. crashed: $(echo "$crashed" | xargs -n1 basename | tr '\n' ' ')(reports copied to the folder)"
+  fail "6. crashed: $(echo "$crashed" | xargs -n1 basename | tr '\n' ' ')(reports copied to the folder)"
 fi
-ok "5. nothing crashed (app, widgets)"
+ok "6. nothing crashed (app, widgets)"
 echo "all good · screenshots: $OUT"

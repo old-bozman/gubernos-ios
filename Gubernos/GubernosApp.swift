@@ -63,7 +63,7 @@ struct RootView: View {
         } else { SetupView() }
       }
     }
-    .sheet(isPresented: $shell.showSettings) { SettingsView() }
+    .sheet(isPresented: $shell.showSettings, onDismiss: { shell.settingsClosed?() }) { SettingsView() }
     .alert(shell.notice ?? "", isPresented: Binding(get: { shell.notice != nil }, set: { if !$0 { shell.notice = nil } })) { Button("OK") {} }
   }
 }

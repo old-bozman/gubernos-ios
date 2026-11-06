@@ -19,6 +19,7 @@ final class Shell: ObservableObject {
   @Published var pageShown = false
   @Published var pageColor: UIColor? = Shell.savedPageColor()
   var readPageColor: (() -> Void)? // set by the web view: read the page's background again (the app goes to the background)
+  var settingsClosed: (() -> Void)? // set by the web view: the page's Settings → This iPhone reads the app's settings again
   @Published var showSettings = false
   @Published var macAddress: String = UserDefaults.standard.string(forKey: "macAddress") ?? "" {
     didSet { UserDefaults.standard.set(macAddress, forKey: "macAddress"); AppGroup.macAddress = macAddress; WidgetCenter.shared.reloadAllTimelines() }
@@ -76,7 +77,7 @@ final class Shell: ObservableObject {
     return UIColor(red: c[0] / 255, green: c[1] / 255, blue: c[2] / 255, alpha: 1)
   }
 
-  // gubernos://pair?url=…&token=… — the QR code in the Mac's Settings → Connections (Connect your iPhone, or Pair a device), opened by the iPhone's camera:
+  // gubernos://pair?url=…&token=… — the QR code in the Mac's Settings → Your Mac → iPhone and other devices, opened by the iPhone's camera:
   // the Mac's address and its token, then the Mac's app
   @Published var notice: String?
   func pair(_ link: URL) {
