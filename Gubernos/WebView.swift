@@ -19,7 +19,7 @@ struct WebView: UIViewRepresentable {
     let config = WKWebViewConfiguration()
     config.setURLSchemeHandler(BundleScheme(), forURLScheme: "app")
     config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "gubernos")
-    config.userContentController.addUserScript(WKUserScript(source: "window.gubernosNative = { platform: 'ios', version: '\(Bundle.main.shortVersion)', speech: true, settings: true, claude: true };",
+    config.userContentController.addUserScript(WKUserScript(source: "window.gubernosNative = { platform: 'ios', version: '\(Bundle.main.shortVersion)', speech: true, settings: true, claude: \(Claude.offered) };",
                                                             injectionTime: .atDocumentStart, forMainFrameOnly: true))
     config.allowsInlineMediaPlayback = true
     config.mediaTypesRequiringUserActionForPlayback = []
@@ -156,7 +156,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
       }
       return (nativeSettings(), nil)
     case "claude": // the Claude API with the key from this iPhone's Keychain (Gubernos/Claude.swift); body and reply are JSON text
-      guard let req = body["body"] as? String else { return (nil, "bad claude") }
+      guard Claude.offered, let req = body["body"] as? String else { return (nil, "bad claude") }
       let timeout = ((body["timeoutMs"] as? Double) ?? 120000) / 1000
       do { return (try await Claude.send(req, timeout: timeout), nil) }
       catch { return (nil, error.localizedDescription) }
@@ -174,7 +174,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
     if !Speech.languages.contains(where: { $0.id == Speech.language }) { langs.append(["id": Speech.language, "name": Speech.language]) }
     return ["mac": shell.macAddress, "paired": !AppGroup.token.isEmpty, "folder": shell.vault.folder?.lastPathComponent ?? NSNull(),
             "reminders": Reminders.enabled, "checkins": Reminders.checkins, "agents": AgentWatch.enabled,
-            "language": Speech.language, "languages": langs, "version": Bundle.main.shortVersion, "claudeKey": Claude.hasKey]
+            "language": Speech.language, "languages": langs, "version": Bundle.main.shortVersion]
+            .merging(Claude.offered ? ["claudeKey": Claude.hasKey] : [:]) { a, _ in a }
   }
 
   // voice on the Mac's page: let the page use the mic (iOS still asks the owner once, with NSMicrophoneUsageDescription)

@@ -4,7 +4,14 @@ import Security
 // Claude through the Anthropic API from the phone itself, on the owner's own key, for when the Mac isn't there (gubernos
 // local/llm.js: the chat, ✦ steps and inbox triage). The key is kept in this iPhone's Keychain (Connection → Claude API key)
 // and only this file reads it: it goes to api.anthropic.com and nowhere else, and the page never sees it.
+// For now only in the owner's own builds (Debug: scripts/build.sh device); TestFlight and the App Store (Release) don't offer it.
 enum Claude {
+  #if DEBUG
+  static let offered = true
+  #else
+  static let offered = false
+  #endif
+
   private static let service = "app.gubernos.claude-key"
   private static var query: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] }
 

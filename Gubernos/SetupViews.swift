@@ -76,7 +76,7 @@ struct SettingsView: View {
             ? "The phone keeps a copy of your files from the Mac and works from it when the Mac can't be reached; changes made then go to the Mac when it's back. Only if your files are in iCloud: pick that folder."
             : "Without the Mac the phone reads everything here and can save new tasks and notes; other changes need the Mac.")
         }
-        Section {
+        if Claude.offered { Section {
           if hasKey {
             Text("Set ✓").foregroundStyle(.secondary)
             Button("Remove the key", role: .destructive) { Claude.setKey(nil); hasKey = false }
@@ -86,7 +86,7 @@ struct SettingsView: View {
           }
         } header: { Text("Claude API key") } footer: {
           Text("With your own Anthropic API key (console.anthropic.com → API keys) the chat, ✦ steps and inbox triage work on the phone when the Mac is away; each request is paid on your Anthropic account. The key stays in this iPhone's Keychain and goes only to Anthropic.")
-        }
+        } }
         Section { Text("Version \(Bundle.main.shortVersion)").foregroundStyle(.secondary) }
       }
       .navigationTitle("Connection")
