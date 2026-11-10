@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let vaultLog = Logger(subsystem: "app.gubernos", category: "vault")
 
 // The app's own files (settings, outbox, watch notes).
 func appDataDir() -> URL {
@@ -104,18 +107,23 @@ final class VaultStore: ObservableObject {
   // they arrive the app's own copy from an earlier read stands in (cache.json in Application Support), so the phone
   // also works with no network. Files gone from the folder (moved, archived) leave the copy too.
   nonisolated static func loadMarkdown(at root: URL, cache cacheURL: URL, waitSeconds: Double = 30) -> (files: [String: [String: Any]], pending: Int) {
+    let started = Date()
     var (fresh, missing) = scan(root)
-    // nothing on the phone and nothing cached for some files: give iCloud a little time (markdown files are small)
+    // AICODE-NOTE: iCloud gets time only on a first open (no copy from an earlier read): 2026-11-10 with the Mac out of
+    // reach the app waited here up to 30 s for a few new files before showing anything. With a copy the page opens at
+    // once and reloads when the files still coming have arrived (gubernos local/boot.js, op pending).
     let cache = (try? JSONSerialization.jsonObject(with: Data(contentsOf: cacheURL))) as? [String: [String: Any]] ?? [:]
     let deadline = Date().addingTimeInterval(waitSeconds)
-    while !missing.filter({ cache[$0] == nil }).isEmpty && Date() < deadline {
+    while cache.isEmpty && !missing.isEmpty && Date() < deadline {
       Thread.sleep(forTimeInterval: 1.5)
       (fresh, missing) = scan(root)
     }
     var files = fresh
     for rel in missing { if let old = cache[rel] { files[rel] = old } }
     if let data = try? JSONSerialization.data(withJSONObject: files) { try? data.write(to: cacheURL, options: .atomic) }
-    return (files, missing.filter { files[$0] == nil }.count)
+    let pending = missing.filter { files[$0] == nil }.count
+    vaultLog.notice("offline load \(files.count) files, \(missing.count) in iCloud, \(pending) pending, \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+    return (files, pending)
   }
 
   // One pass over the folder: the files readable now, and the relative paths of those still in the cloud (requested).

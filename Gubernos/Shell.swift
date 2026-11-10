@@ -100,7 +100,9 @@ final class Shell: ObservableObject {
       // opening the app (or back to it while online): keep trying for a few seconds before showing the offline copy — right
       // after launch the Tailscale VPN may still be coming up, so the first try can fail (2026-11-02: it opened offline,
       // then switched to the Mac 5–10 s later). Already offline: one try (the 15 s loop and network changes repeat it).
+      let looked = Date()
       let next: Mode = await macReachable(within: mode == .offline ? 0 : 8).map { .online($0) } ?? .offline
+      log.notice("looked for the Mac \(Int(Date().timeIntervalSince(looked) * 1000), privacy: .public) ms")
       // back online: first hand the Mac what was changed offline (Gubernos/Outbox.swift), then show its page
       if case .online(let base) = next { _ = await Outbox.flush(to: base, dataDir: vault.dataDir); await Push.sendToken(base: base); Task.detached { await WatchLink.processNotes() } } // watch notes that waited for the Mac
       if next != mode { mode = next }
