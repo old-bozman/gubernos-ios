@@ -90,6 +90,10 @@ want=$(curl -sf "http://127.0.0.1:$PORT/api/mirror?since=0" | node -p 'JSON.pars
 have=$(find "$(data_dir)/mirror" -name '*.md' | wc -l | tr -d ' ')
 [[ "$have" == "$want" ]] || fail "2. the copy has $have files, the server $want"
 sleep 3; shot 2-online; ok "2. paired → the Mac's page; the copy has all $have files"
+# the app's own log (Gubernos/AppLog.swift): the page's lines reach it, and the server (the developer's own, as here) gets it
+grep -q 'page: state in' "$(data_dir)/app-log.txt" 2>/dev/null || fail "2. the page's lines aren't in the app's log: $(tail -3 "$(data_dir)/app-log.txt" 2>/dev/null)"
+grep -q 'looked for the Mac .* → online' "$OUT"/data/device-logs/*.log 2>/dev/null || fail "2. the server didn't get the app's log"
+ok "2. the app's log: kept on the phone, shared with the developer's own Mac"
 
 # 3. the server stopped: offline on the copy; a new task waits in the outbox
 stop_server

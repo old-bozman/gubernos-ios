@@ -1,7 +1,4 @@
 import Foundation
-import os
-
-private let vaultLog = Logger(subsystem: "app.gubernos", category: "vault")
 
 // The app's own files (settings, outbox, watch notes).
 func appDataDir() -> URL {
@@ -122,7 +119,7 @@ final class VaultStore: ObservableObject {
     for rel in missing { if let old = cache[rel] { files[rel] = old } }
     if let data = try? JSONSerialization.data(withJSONObject: files) { try? data.write(to: cacheURL, options: .atomic) }
     let pending = missing.filter { files[$0] == nil }.count
-    vaultLog.notice("offline load \(files.count) files, \(missing.count) in iCloud, \(pending) pending, \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+    AppLog.note("offline load \(files.count) files, \(missing.count) in iCloud, \(pending) pending, \(Int(Date().timeIntervalSince(started) * 1000)) ms")
     return (files, pending)
   }
 

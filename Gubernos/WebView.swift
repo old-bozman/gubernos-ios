@@ -143,6 +143,12 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
       AppGroup.counts = AppGroup.Counts(today: n("today"), inbox: n("inbox"), overdue: n("overdue"), at: Date())
       WidgetCenter.shared.reloadTimelines(ofKind: "Add")
       return (["ok": true], nil)
+    case "log": // the page's errors and load times → the app's log (gubernos app.js phoneLog; Gubernos/AppLog.swift)
+      if let text = body["text"] as? String { AppLog.note("page: \(text)") }
+      return (["ok": true], nil)
+    case "pushLog": // before a bug report: the Mac gets the latest log, so the report carries it (when shared)
+      if case .online(let base) = shell.mode { await AppLog.push(to: base) }
+      return (["ok": AppLog.sharing == true], nil)
     case "native": // Settings → This iPhone (gubernos app.js nativeSettingsHtml)
       return (nativeSettings(), nil)
     case "setNative":
@@ -151,6 +157,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
       case "reminders": Reminders.enabled = body["value"] as? Bool ?? true
       case "checkins": Reminders.checkins = body["value"] as? Bool ?? true
       case "agents": AgentWatch.enabled = body["value"] as? Bool ?? true
+      case "shareLog":
+        AppLog.sharing = body["value"] as? Bool ?? false
+        if AppLog.sharing == true, case .online(let base) = shell.mode { Task { await AppLog.push(to: base) } }
       case "language": if let l = body["value"] as? String, !l.isEmpty { Speech.language = l }
       default: return (nil, "unknown setting \(key)")
       }
@@ -173,7 +182,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
     var langs = Speech.languages.map { ["id": $0.id, "name": $0.name] }
     if !Speech.languages.contains(where: { $0.id == Speech.language }) { langs.append(["id": Speech.language, "name": Speech.language]) }
     return ["mac": shell.macAddress, "paired": !AppGroup.token.isEmpty, "folder": shell.vault.folder?.lastPathComponent ?? NSNull(),
-            "reminders": Reminders.enabled, "checkins": Reminders.checkins, "agents": AgentWatch.enabled,
+            "reminders": Reminders.enabled, "checkins": Reminders.checkins, "agents": AgentWatch.enabled, "shareLog": AppLog.sharing == true,
             "language": Speech.language, "languages": langs, "version": Bundle.main.shortVersion]
             .merging(Claude.offered ? ["claudeKey": Claude.hasKey] : [:]) { a, _ in a }
   }
@@ -193,7 +202,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    Task { @MainActor in Reminders.shared.pageReady() }
+    Task { @MainActor in Reminders.shared.pageReady(); AppLog.note("page loaded \(webView.url?.scheme == "app" ? "offline" : "online") \(Int(Date().timeIntervalSince(shell.modeAt) * 1000)) ms after the mode") }
     readPageColor(webView) { [shell] in withAnimation(.easeOut(duration: 0.25)) { shell.pageShown = true } }
     #if DEBUG
     selftest(webView)
@@ -201,8 +210,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
   }
 
   // a page that didn't load: no loader left over it (the page or the offline copy says what happened)
-  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { Task { @MainActor in shell.pageShown = true } }
-  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { Task { @MainActor in shell.pageShown = true } }
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { AppLog.note("page failed: \((error as NSError).code)"); Task { @MainActor in shell.pageShown = true } }
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { AppLog.note("page didn't start: \((error as NSError).code)"); Task { @MainActor in shell.pageShown = true } }
+  // iOS ended the page's process (memory, or long in the background): the view stays blank until loaded again
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { AppLog.note("page process ended by iOS: reloading"); webView.reload() }
 
   // the page's background, remembered for the next launch (Shell.pageColor)
   func readPageColor(_ webView: WKWebView, then done: (@MainActor () -> Void)? = nil) {

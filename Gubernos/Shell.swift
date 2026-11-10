@@ -21,6 +21,8 @@ final class Shell: ObservableObject {
   var readPageColor: (() -> Void)? // set by the web view: read the page's background again (the app goes to the background)
   var settingsClosed: (() -> Void)? // set by the web view: the page's Settings → This iPhone reads the app's settings again
   @Published var showSettings = false
+  @Published var askShareLog = false // the Mac isn't the developer's: ask once whether to share the app's log (AppLog.swift)
+  var modeAt = Date() // when the mode last changed: the page's load time in the app's log (WebView.swift)
   @Published var macAddress: String = UserDefaults.standard.string(forKey: "macAddress") ?? "" {
     didSet { UserDefaults.standard.set(macAddress, forKey: "macAddress"); AppGroup.macAddress = macAddress; WidgetCenter.shared.reloadAllTimelines() }
   }
@@ -29,7 +31,14 @@ final class Shell: ObservableObject {
   private var bag: AnyCancellable?
   private var retry: Task<Void, Never>?
   private let path = NWPathMonitor()
-  var active = false { didSet { keepLooking() } } // the app is on screen (GubernosApp's scenePhase)
+  var active = false { // the app is on screen (GubernosApp's scenePhase)
+    didSet {
+      keepLooking()
+      guard active != oldValue else { return }
+      AppLog.note(active ? "foreground" : "background")
+      if !active, case .online(let base) = mode { Task { await AppLog.push(to: base) } } // what happened while it was open
+    }
+  }
 
   init() {
     #if DEBUG
@@ -48,6 +57,7 @@ final class Shell: ObservableObject {
     bag = vault.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() } // the folder picked → RootView updates
     path.pathUpdateHandler = { [weak self] _ in Task { @MainActor in if self?.mode == .offline && self?.active == true { self?.resolveMode() } } }
     path.start(queue: .global(qos: .utility))
+    AppLog.note("launch \(Bundle.main.shortVersion) (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))")
     resolveMode()
   }
 
@@ -101,11 +111,19 @@ final class Shell: ObservableObject {
       // after launch the Tailscale VPN may still be coming up, so the first try can fail (2026-11-02: it opened offline,
       // then switched to the Mac 5–10 s later). Already offline: one try (the 15 s loop and network changes repeat it).
       let looked = Date()
-      let next: Mode = await macReachable(within: mode == .offline ? 0 : 8).map { .online($0) } ?? .offline
-      log.notice("looked for the Mac \(Int(Date().timeIntervalSince(looked) * 1000), privacy: .public) ms")
-      // back online: first hand the Mac what was changed offline (Gubernos/Outbox.swift), then show its page
-      if case .online(let base) = next { _ = await Outbox.flush(to: base, dataDir: vault.dataDir); await Push.sendToken(base: base); Task.detached { await WatchLink.processNotes() } } // watch notes that waited for the Mac
-      if next != mode { mode = next }
+      let found = await macReachable(within: mode == .offline ? 0 : 8)
+      let next: Mode = found.base.map { .online($0) } ?? .offline
+      AppLog.note("looked for the Mac \(Int(Date().timeIntervalSince(looked) * 1000)) ms → \(found.base == nil ? "offline (\(found.why))" : "online")")
+      if let base = found.base {
+        // the log: the developer's own Mac gets it without asking; anyone else is asked once (RootView)
+        if AppLog.sharing == nil { if found.dev { AppLog.sharing = true } else { askShareLog = true } }
+        await AppLog.push(to: base)
+        // back online: first hand the Mac what was changed offline (Gubernos/Outbox.swift), then show its page
+        let sent = await Outbox.flush(to: base, dataDir: vault.dataDir)
+        if sent.applied + sent.failed.count + sent.left > 0 { AppLog.note("outbox: \(sent.applied) sent, \(sent.failed.count) failed, \(sent.left) left") }
+        await Push.sendToken(base: base); Task.detached { await WatchLink.processNotes() } // watch notes that waited for the Mac
+      }
+      if next != mode { mode = next; modeAt = Date() }
       log.notice("mode \(next == .offline ? "offline" : "online", privacy: .public) ready=\(self.vault.isReady) mirror=\(self.vault.isMirror)")
       // no folder of its own: refresh the copy the phone runs on offline (Gubernos/Mirror.swift), in the background
       if case .online = next, vault.folder == nil { Task { let changed = await Mirror.pull(); if changed { self.vault.mirrorUpdated() }; log.notice("mirror pulled changed=\(changed)") } }
@@ -116,25 +134,31 @@ final class Shell: ObservableObject {
   // The Mac counts as reachable when its /api/pair answers 200: small (not the whole /api/state), and only for this
   // phone's token. A failed connection (or Tailscale's 502 while the server restarts) is tried again every second until
   // `within` seconds have passed; no network at all, or a clear no from the Mac, ends it at once.
-  private func macReachable(within seconds: Double) async -> URL? {
+  // why: what the last try ended with (the app's log); dev: the Mac is the developer's own (gubernos lib/pair.js)
+  private func macReachable(within seconds: Double) async -> (base: URL?, why: String, dev: Bool) {
     var text = macAddress.trimmingCharacters(in: .whitespaces)
-    guard !text.isEmpty else { return nil }
+    guard !text.isEmpty else { return (nil, "no Mac address", false) }
     if !text.contains("://") { text = "https://\(text)" }
-    guard let base = URL(string: text) else { return nil }
+    guard let base = URL(string: text) else { return (nil, "bad Mac address", false) }
     let deadline = Date().addingTimeInterval(seconds)
+    var why = "", tries = 0
     while true {
+      tries += 1
       var req = URLRequest(url: base.appendingPathComponent("api/pair"), timeoutInterval: 4)
       req.addMacToken()
       req.cachePolicy = .reloadIgnoringLocalCacheData
       do {
-        let (_, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if code == 200 { return base }
-        if [401, 403, 404, 429].contains(code) { return nil } // the Mac answered: not paired, or turned away — no point waiting
+        if code == 200 { return (base, "", ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["dev"] as? Bool ?? false) }
+        why = "HTTP \(code)"
+        if [401, 403, 404, 429].contains(code) { return (nil, why, false) } // the Mac answered: not paired, or turned away — no point waiting
       } catch let e as URLError where e.code == .notConnectedToInternet {
-        return nil
-      } catch {}
-      if Date() >= deadline { return nil }
+        return (nil, "no network", false)
+      } catch let e as URLError {
+        why = "no answer: \(e.code.rawValue)"
+      } catch { why = "no answer" }
+      if Date() >= deadline { return (nil, "\(why), \(tries) tries", false) }
       try? await Task.sleep(for: .seconds(1))
     }
   }

@@ -65,6 +65,13 @@ struct RootView: View {
     }
     .sheet(isPresented: $shell.showSettings, onDismiss: { shell.settingsClosed?() }) { SettingsView() }
     .alert(shell.notice ?? "", isPresented: Binding(get: { shell.notice != nil }, set: { if !$0 { shell.notice = nil } })) { Button("OK") {} }
+    // asked once, on a Mac that isn't the developer's (Gubernos/AppLog.swift); Settings → This iPhone changes it later
+    .alert("Share the app’s log?", isPresented: $shell.askShareLog) {
+      Button("Share") { AppLog.sharing = true; if case .online(let base) = shell.mode { Task { await AppLog.push(to: base) } } }
+      Button("Not now", role: .cancel) { AppLog.sharing = false }
+    } message: {
+      Text("It helps fix problems on this iPhone: how long the app looked for your Mac, load times and errors — never your tasks. It goes to your Mac and, with bug reports you send, to the developer. Settings → This iPhone turns it off.")
+    }
   }
 }
 
