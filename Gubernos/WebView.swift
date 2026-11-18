@@ -169,6 +169,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
       let timeout = ((body["timeoutMs"] as? Double) ?? 120000) / 1000
       do { return (try await Claude.send(req, timeout: timeout), nil) }
       catch { return (nil, error.localizedDescription) }
+    case "openai": // the OpenAI Responses API with the key from this iPhone's Keychain (Gubernos/Claude.swift)
+      guard Claude.offered, let req = body["body"] as? String else { return (nil, "bad openai") }
+      let timeout = ((body["timeoutMs"] as? Double) ?? 120000) / 1000
+      do { return (try await Claude.sendOpenAI(req, timeout: timeout), nil) }
+      catch { return (nil, error.localizedDescription) }
     case "settings":
       shell.showSettings = true
       return (["ok": true], nil)
@@ -184,7 +189,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
     return ["mac": shell.macAddress, "paired": !AppGroup.token.isEmpty, "folder": shell.vault.folder?.lastPathComponent ?? NSNull(),
             "reminders": Reminders.enabled, "checkins": Reminders.checkins, "agents": AgentWatch.enabled, "shareLog": AppLog.sharing == true,
             "language": Speech.language, "languages": langs, "version": Bundle.main.shortVersion]
-            .merging(Claude.offered ? ["claudeKey": Claude.hasKey] : [:]) { a, _ in a }
+            .merging(Claude.offered ? ["claudeKey": Claude.hasKey, "keyVendor": Claude.vendor ?? ""] : [:]) { a, _ in a }
   }
 
   // voice on the Mac's page: let the page use the mic (iOS still asks the owner once, with NSMicrophoneUsageDescription)

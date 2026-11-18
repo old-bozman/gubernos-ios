@@ -84,18 +84,18 @@ struct SettingsView: View {
             Text("Set ✓").foregroundStyle(.secondary)
             Button("Remove the key", role: .destructive) { Claude.setKey(nil); hasKey = false }
           } else {
-            SecureField("sk-ant-…", text: $claudeKey).textInputAutocapitalization(.never).autocorrectionDisabled()
+            SecureField("sk-ant-… or sk-…", text: $claudeKey).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button(checkingKey ? "Checking…" : "Save") { keyError = nil; askConsent = true }
               .disabled(checkingKey || claudeKey.trimmingCharacters(in: .whitespaces).isEmpty)
             if let keyError { Text(keyError).foregroundStyle(.red) }
           }
-        } header: { Text("Claude API key") } footer: {
-          Text("With your own Anthropic API key (console.anthropic.com → API keys) the chat, ✦ steps and inbox triage work on the phone when the Mac is away; each request is paid on your Anthropic account. The key stays in this iPhone's Keychain and goes only to Anthropic.")
+        } header: { Text("AI API key") } footer: {
+          Text("With your own API key from Anthropic (console.anthropic.com → API keys) or OpenAI (platform.openai.com → API keys) the chat, ✦ steps, inbox triage and voice work on the phone when the Mac is away; each request is paid on that account. The key stays in this iPhone's Keychain and goes only to that company.")
         } }
         Section { Text("Version \(Bundle.main.shortVersion)").foregroundStyle(.secondary) }
       }
       // App Review 5.1.2(i): what goes to a third-party AI, and the owner's explicit yes, before anything is sent
-      .alert("Send your data to Anthropic?", isPresented: $askConsent) {
+      .alert("Send your data to \(Claude.company(Claude.vendorOf(claudeKey.trimmingCharacters(in: .whitespacesAndNewlines))))?", isPresented: $askConsent) {
         Button("Allow and save") {
           checkingKey = true
           Task {
@@ -107,7 +107,7 @@ struct SettingsView: View {
         }
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text("When your Mac can't be reached, Gubernos sends what the chat, ✦ steps and inbox triage need (your message, the task or note, and related tasks) to Anthropic's Claude, under your key and Anthropic's terms. Nothing goes to us. You can remove the key at any time.")
+        Text("When your Mac can't be reached, Gubernos sends what the chat, ✦ steps, inbox triage and voice need (your message or words, the task or note, and related tasks) to \(Claude.company(Claude.vendorOf(claudeKey.trimmingCharacters(in: .whitespacesAndNewlines)))) under your key and its terms. Nothing goes to us. You can remove the key at any time.")
       }
       .navigationTitle("Connection")
       .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss(); shell.resolveMode() } } }

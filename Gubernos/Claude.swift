@@ -1,30 +1,36 @@
 import Foundation
 import Security
 
-// Claude through the Anthropic API from the phone itself, on the owner's own key, for when the Mac isn't there (gubernos
-// local/llm.js: the chat, ✦ steps and inbox triage). The key is kept in this iPhone's Keychain (Connection → Claude API key)
-// and only this file reads it: it goes to api.anthropic.com and nowhere else, and the page never sees it.
+// The model from the phone itself, on the owner's own key, for when the Mac isn't there (gubernos local/llm.js: the chat,
+// ✦ steps, inbox triage, voice): Claude through the Anthropic API, or OpenAI through its Responses API (2026-11-18) — which
+// one by the key (Anthropic's start with sk-ant-). One key at a time, kept in this iPhone's Keychain (Connection → API key);
+// only this file reads it: it goes to that company's API and nowhere else, and the page never sees it.
 // Offered to everyone since 2026-11-18 (it was the owner's Debug builds only). Before a key is kept the owner agrees, in
 // so many words, that the app sends their data to Anthropic (App Review Guideline 5.1.2(i): third-party AI), and the key is
 // checked with Anthropic.
 enum Claude {
   static let offered = true
 
-  // nil = Anthropic accepts the key; otherwise why not (listing the models costs nothing)
+  static func vendorOf(_ k: String) -> String { k.hasPrefix("sk-ant-") ? "anthropic" : "openai" }
+  static var vendor: String? { key.map(vendorOf) }
+  static func company(_ v: String) -> String { v == "anthropic" ? "Anthropic" : "OpenAI" }
+
+  // nil = the company accepts the key; otherwise why not (listing the models costs nothing)
   static func check(_ k: String) async -> String? {
     let k = k.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard k.range(of: "^[A-Za-z0-9_-]{20,300}$", options: .regularExpression) != nil else { return "That doesn't look like an Anthropic API key (it starts with sk-ant-)." }
-    var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/models")!, timeoutInterval: 15)
-    req.setValue(k, forHTTPHeaderField: "x-api-key")
-    req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+    guard k.range(of: "^[A-Za-z0-9_-]{20,400}$", options: .regularExpression) != nil else { return "That doesn't look like an API key (Anthropic's start with sk-ant-, OpenAI's with sk-)." }
+    let v = vendorOf(k), name = company(v)
+    var req = URLRequest(url: URL(string: v == "anthropic" ? "https://api.anthropic.com/v1/models" : "https://api.openai.com/v1/models")!, timeoutInterval: 15)
+    if v == "anthropic" { req.setValue(k, forHTTPHeaderField: "x-api-key"); req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version") }
+    else { req.setValue("Bearer \(k)", forHTTPHeaderField: "authorization") }
     do {
       let (_, response) = try await URLSession.shared.data(for: req)
       switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
       case 200: return nil
-      case 401, 403: return "Anthropic didn't accept this key. Nothing was saved."
-      case let s: return "Anthropic answered \(s) while checking the key. Nothing was saved."
+      case 401, 403: return "\(name) didn't accept this key. Nothing was saved."
+      case let s: return "\(name) answered \(s) while checking the key. Nothing was saved."
       }
-    } catch { return "Couldn't reach Anthropic to check the key: \(error.localizedDescription)" }
+    } catch { return "Couldn't reach \(name) to check the key: \(error.localizedDescription)" }
   }
 
   private static let service = "app.gubernos.claude-key"
@@ -54,7 +60,7 @@ enum Claude {
   // one Messages API request: the page's JSON in, the API's JSON out (as text both ways, so nothing is lost in between).
   // Busy (429, 5xx, 529 overloaded) is tried twice more, after 2 s and 6 s.
   static func send(_ body: String, timeout: TimeInterval) async throws -> String {
-    guard let key else { throw Failure(errorDescription: "no Claude API key on this iPhone") }
+    guard let key, vendorOf(key) == "anthropic" else { throw Failure(errorDescription: "no Claude API key on this iPhone") }
     var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!, timeoutInterval: timeout)
     req.httpMethod = "POST"
     req.setValue(key, forHTTPHeaderField: "x-api-key")
@@ -74,6 +80,31 @@ enum Claude {
       }
       let message = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]).flatMap { ($0["error"] as? [String: Any])?["message"] as? String } ?? text
       throw Failure(errorDescription: "Claude API \(status): \(message.prefix(300))")
+    }
+  }
+
+  // one Responses API request (gubernos lib/openai-loop.js shapes it): JSON text in and out, busy tried twice more
+  static func sendOpenAI(_ body: String, timeout: TimeInterval) async throws -> String {
+    guard let key, vendorOf(key) == "openai" else { throw Failure(errorDescription: "no Claude API key on this iPhone") } // the page's NO_KEY
+    var req = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!, timeoutInterval: timeout)
+    req.httpMethod = "POST"
+    req.setValue("Bearer \(key)", forHTTPHeaderField: "authorization")
+    req.setValue("application/json", forHTTPHeaderField: "content-type")
+    req.httpBody = Data(body.utf8)
+    var attempt = 0
+    while true {
+      let (data, response) = try await URLSession.shared.data(for: req)
+      let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+      let text = String(data: data, encoding: .utf8) ?? ""
+      if status == 200 { return text }
+      let error = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? [String: Any]
+      if ((status == 429 && error?["code"] as? String != "insufficient_quota") || status >= 500) && attempt < 2 {
+        attempt += 1
+        try await Task.sleep(nanoseconds: UInt64(attempt == 1 ? 2 : 6) * 1_000_000_000)
+        continue
+      }
+      if error?["code"] as? String == "insufficient_quota" { throw Failure(errorDescription: "the OpenAI account is out of credit (platform.openai.com → Billing)") }
+      throw Failure(errorDescription: "OpenAI API \(status): \((error?["message"] as? String ?? text).prefix(300))")
     }
   }
 }
