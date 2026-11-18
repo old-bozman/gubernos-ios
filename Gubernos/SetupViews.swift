@@ -1,6 +1,7 @@
 import SwiftUI
 
-// First launch without the Mac in reach: pick the vault folder (and optionally the Mac's address).
+// First launch: the phone on its own first (2026-11-18 Alex: more of a mobile app, a server optional) — a new system in iCloud,
+// then an AI key in Settings for the interview, chat, voice and Plan the day; a Mac second, for agents and the calendar.
 struct SetupView: View {
   @EnvironmentObject var shell: Shell
   @State private var picking: Pick?
@@ -12,30 +13,25 @@ struct SetupView: View {
       VStack(spacing: 18) {
         Image(systemName: "checkmark.circle").font(.system(size: 56)).foregroundStyle(.red).padding(.top, 40)
         Text(Brand.name).font(.largeTitle.bold())
-        Text("Your personal OS: today, habits, goals and AI agents that do the busywork. It runs on your Mac; this iPhone connects to it.")
+        Text("Your personal OS: today, habits, goals, and an AI that helps you run them. Your system is plain files in your own iCloud.")
           .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.horizontal)
-        // the main path: the Mac side isn't in the App Store — the site's one-sentence install, done on the Mac, then pairing
+        // the main path: this iPhone, a folder in iCloud
         VStack(spacing: 10) {
-          ShareLink(item: Brand.install) { Label("Set up on your Mac", systemImage: "laptopcomputer") }
-            .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
-          Text("Sends the link to your Mac (AirDrop, Messages, Mail). There you paste one sentence into your AI agent and it sets everything up.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-          Link("Open the page here", destination: Brand.install).font(.subheadline)
-        }.padding(.horizontal)
-        VStack(spacing: 6) {
-          Text("Already set up?").font(.subheadline.bold())
-          Text("On the Mac open Settings → Your Mac → iPhone and other devices → Connect your iPhone and point this iPhone's Camera at the code.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-          Button("Mac address…") { shell.showSettings = true }.font(.subheadline)
-        }.padding(.horizontal).padding(.top, 8)
-        Divider().padding(.horizontal, 40).padding(.vertical, 6)
-        // without the Mac: a folder in iCloud, read and add only (no agents, chat, calendar)
-        VStack(spacing: 10) {
-          Text("Or use the phone on its own").font(.subheadline.bold())
-          Text("Limited: your system as plain files in an iCloud folder; you can read it and add tasks and notes. No agents, chat or calendar.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
           TextField("Your name (optional)", text: $owner).textFieldStyle(.roundedBorder).textContentType(.givenName).frame(maxWidth: 320)
-          Button("Start a new system") { picking = .new }.buttonStyle(.bordered)
-          Text("Pick an empty folder — or make one in the picker: iCloud Drive → New Folder.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          Button { picking = .new } label: { Label("Start on this iPhone", systemImage: "iphone") }
+            .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
+          Text("Pick an empty folder, or make one in the picker: iCloud Drive → New Folder. Then add your AI key (Anthropic or OpenAI, paid per use) in Settings, and a short talk sets up your system.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
           Button("Use my existing folder") { picking = .existing }
           Text("The one with CLAUDE.md, 10_tasks and 20_projects (made on your Mac, in Obsidian's folder or iCloud Drive).").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }.padding(.horizontal)
+        Divider().padding(.horizontal, 40).padding(.vertical, 6)
+        // a Mac as the server: agents that work on tasks, your calendar, your Claude or ChatGPT subscription
+        VStack(spacing: 10) {
+          Text("Have a Mac?").font(.subheadline.bold())
+          Text("Gubernos on your Mac adds agents that work on your tasks, your calendar in Plan the day, and runs on your Claude or ChatGPT subscription.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          ShareLink(item: Brand.install) { Label("Set up on your Mac", systemImage: "laptopcomputer") }.buttonStyle(.bordered)
+          Text("Already set up? On the Mac open Settings → Your Mac → iPhone and other devices → Connect your iPhone and point this iPhone's Camera at the code.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          Button("Mac address…") { shell.showSettings = true }.font(.subheadline)
         }.padding(.horizontal)
         if let e = shell.vault.lastError { Text(e).foregroundStyle(.red).font(.footnote).multilineTextAlignment(.center).padding(.horizontal) }
       }
