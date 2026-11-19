@@ -20,7 +20,7 @@ struct SetupView: View {
           TextField("Your name (optional)", text: $owner).textFieldStyle(.roundedBorder).textContentType(.givenName).frame(maxWidth: 320)
           Button { picking = .new } label: { Label("Start on this iPhone", systemImage: "iphone") }
             .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
-          Text("Pick an empty folder, or make one in the picker: iCloud Drive → New Folder. Then add your AI key (Anthropic or OpenAI, paid per use) in Settings, and a short talk sets up your system.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          Text("Pick an empty folder, or make one in the picker: iCloud Drive → New Folder. Then choose where its AI comes from: your own API key (Anthropic or OpenAI, paid per use), your Mac on your Claude or ChatGPT subscription, or none for now. Without AI, tasks, habits and plans work; the chat, voice into tasks and the setup talk don't.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
           Button("Use my existing folder") { picking = .existing }
           Text("The one with CLAUDE.md, 10_tasks and 20_projects (made on your Mac, in Obsidian's folder or iCloud Drive).").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }.padding(.horizontal)
