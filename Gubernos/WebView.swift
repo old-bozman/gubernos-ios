@@ -51,7 +51,7 @@ struct WebView: UIViewRepresentable {
       guard hash.range(of: #"^#/[\w/.-]*$"#, options: .regularExpression) != nil else { return }
       web?.evaluateJavaScript("location.hash = '\(hash)'")
     }
-    load(web)
+    load(web); context.coordinator.loaded = start // or updateUIView, right after, loaded the page a second time
     return web
   }
 
@@ -65,7 +65,11 @@ struct WebView: UIViewRepresentable {
       guard !AppGroup.token.isEmpty, let host = url.host, let cookie = HTTPCookie(properties: [.domain: host, .path: "/", .name: "gubernos_token",
         .value: AppGroup.token, .secure: url.scheme == "https" ? "TRUE" : "FALSE", .expires: Date().addingTimeInterval(3650 * 86400)]) else { web.load(URLRequest(url: url)); return }
       web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { web.load(URLRequest(url: url)) }
-    case .bundled: web.load(URLRequest(url: URL(string: "app://local/local.html#/today")!))
+    case .bundled:
+      // a new system (VaultStore.createSystem) opens on the setup screen: no key yet → the three ways to get AI, said up front
+      let setup = UserDefaults.standard.bool(forKey: VaultStore.setupNext)
+      UserDefaults.standard.removeObject(forKey: VaultStore.setupNext)
+      web.load(URLRequest(url: URL(string: "app://local/local.html#/\(setup ? "onboard" : "today")")!))
     }
   }
 }

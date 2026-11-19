@@ -40,6 +40,8 @@ final class VaultStore: ObservableObject {
   // A new system with no Mac (first launch): the starter kit (web/kit.json, gubernos build-local.mjs) written into an
   // empty folder the owner picked or made in the Files picker; a folder that already has CLAUDE.md is simply used.
   // Never writes into a folder with other files in it, and never over an existing file.
+  // a system just made on this iPhone: the first page is #/onboard (how the AI comes, then the setup talk), as the Mac's first run
+  static let setupNext = "openSetupNext"
   func createSystem(in url: URL, owner: String) {
     let scoped = url.startAccessingSecurityScopedResource() // false for a plain path (simulator tests); writing then tells
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -68,6 +70,7 @@ final class VaultStore: ObservableObject {
         if let e = err ?? failure { throw e }
       }
     } catch { lastError = "Couldn't create the system: \(error.localizedDescription)"; return }
+    UserDefaults.standard.set(true, forKey: Self.setupNext) // the page opens on the setup screen once (WebView.load)
     choose(url)
   }
 

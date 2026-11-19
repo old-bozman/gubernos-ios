@@ -27,6 +27,10 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
   // items: reminders [{id, title, at: "YYYY-MM-DDTHH:MM" (local), due?}]; checkins: [{id, at, title, body, hash, badge?}];
   // badge: the icon number now → how many notifications are scheduled (-1: notifications not allowed)
   func schedule(_ items: [[String: Any]], checkins: [[String: Any]] = [], badge: Int? = nil) async -> Int {
+    #if DEBUG
+    // demo recordings (SIMCTL_CHILD_GUBERNOS_DEMO=1): no permission alert over the screens, nothing can tap it away
+    if ProcessInfo.processInfo.environment["GUBERNOS_DEMO"] != nil { return -1 }
+    #endif
     let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     guard granted else { return -1 }
     if let badge { try? await center.setBadgeCount(max(0, badge)) }
