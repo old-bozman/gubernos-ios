@@ -174,6 +174,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
       let timeout = ((body["timeoutMs"] as? Double) ?? 120000) / 1000
       do { return (try await Claude.sendOpenAI(req, timeout: timeout), nil) }
       catch { return (nil, error.localizedDescription) }
+    case "gemini": // Google's Interactions API with the key from this iPhone's Keychain (Gubernos/Claude.swift)
+      guard Claude.offered, let req = body["body"] as? String else { return (nil, "bad gemini") }
+      let timeout = ((body["timeoutMs"] as? Double) ?? 120000) / 1000
+      do { return (try await Claude.sendGemini(req, timeout: timeout), nil) }
+      catch { return (nil, error.localizedDescription) }
     case "settings":
       shell.showSettings = true
       return (["ok": true], nil)

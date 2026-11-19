@@ -20,7 +20,7 @@ struct SetupView: View {
           TextField("Your name (optional)", text: $owner).textFieldStyle(.roundedBorder).textContentType(.givenName).frame(maxWidth: 320)
           Button { picking = .new } label: { Label("Start on this iPhone", systemImage: "iphone") }
             .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
-          Text("Pick an empty folder, or make one in the picker: iCloud Drive → New Folder. Then choose where its AI comes from: your own API key (Anthropic or OpenAI, paid per use), your Mac on your Claude or ChatGPT subscription, or none for now. Without AI, tasks, habits and plans work; the chat, voice into tasks and the setup talk don't.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          Text("Pick an empty folder, or make one in the picker: iCloud Drive → New Folder. Then choose where its AI comes from: a free Google Gemini key, your own paid API key (Anthropic or OpenAI), your Mac on your Claude or ChatGPT subscription, or none for now. Without AI, tasks, habits and plans work; the chat, voice into tasks and the setup talk don't.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
           Button("Use my existing folder") { picking = .existing }
           Text("The one with CLAUDE.md, 10_tasks and 20_projects (made on your Mac, in Obsidian's folder or iCloud Drive).").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }.padding(.horizontal)
@@ -80,13 +80,14 @@ struct SettingsView: View {
             Text("Set ✓").foregroundStyle(.secondary)
             Button("Remove the key", role: .destructive) { Claude.setKey(nil); hasKey = false }
           } else {
-            SecureField("sk-ant-… or sk-…", text: $claudeKey).textInputAutocapitalization(.never).autocorrectionDisabled()
+            SecureField("AIza…, sk-ant-… or sk-…", text: $claudeKey).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button(checkingKey ? "Checking…" : "Save") { keyError = nil; askConsent = true }
               .disabled(checkingKey || claudeKey.trimmingCharacters(in: .whitespaces).isEmpty)
             if let keyError { Text(keyError).foregroundStyle(.red) }
+            Link("Get a free key from Google", destination: URL(string: "https://aistudio.google.com/apikey")!)
           }
         } header: { Text("AI API key") } footer: {
-          Text("With your own API key from Anthropic (console.anthropic.com → API keys) or OpenAI (platform.openai.com → API keys) the chat, ✦ steps, inbox triage and voice work on the phone when the Mac is away; each request is paid on that account. The key stays in this iPhone's Keychain and goes only to that company.")
+          Text("With your own API key the chat, ✦ steps, inbox triage and voice work on the phone when the Mac is away. Free: Google Gemini (aistudio.google.com → Get API key; no card, a daily limit). Paid per use: Anthropic (console.anthropic.com → API keys) or OpenAI (platform.openai.com → API keys). The key stays in this iPhone's Keychain and goes only to that company.")
         } }
         Section { Text("Version \(Bundle.main.shortVersion)").foregroundStyle(.secondary) }
       }
@@ -103,7 +104,7 @@ struct SettingsView: View {
         }
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text("When your Mac can't be reached, Gubernos sends what the chat, ✦ steps, inbox triage and voice need (your message or words, the task or note, and related tasks) to \(Claude.company(Claude.vendorOf(claudeKey.trimmingCharacters(in: .whitespacesAndNewlines)))) under your key and its terms. Nothing goes to us. You can remove the key at any time.")
+        Text("When your Mac can't be reached, Gubernos sends what the chat, ✦ steps, inbox triage and voice need (your message or words, the task or note, and related tasks) to \(Claude.company(Claude.vendorOf(claudeKey.trimmingCharacters(in: .whitespacesAndNewlines)))) under your key and its terms.\(Claude.vendorOf(claudeKey.trimmingCharacters(in: .whitespacesAndNewlines)) == "gemini" ? " On Google's free tier, outside the EU, UK and Switzerland, Google may use it to improve its products and people may read it." : "") Nothing goes to us. You can remove the key at any time.")
       }
       .navigationTitle("Connection")
       .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss(); shell.resolveMode() } } }
