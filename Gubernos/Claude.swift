@@ -3,7 +3,7 @@ import Security
 
 // The model from the phone itself, on the owner's own key, for when the Mac isn't there (gubernos local/llm.js: the chat,
 // ✦ steps, inbox triage, voice): Claude through the Anthropic API, OpenAI through its Responses API (2026-11-18), or Google's
-// Gemini through its Interactions API (2026-11-19, the free one) — which one by the key (sk-ant-, AIza, else OpenAI's sk-). One key at a time, kept in this iPhone's Keychain (Connection → API key);
+// Gemini through its Interactions API (2026-11-19, the free one) — which one by the key (sk-ant-, AIza or AQ., else OpenAI's sk-). One key at a time, kept in this iPhone's Keychain (Connection → API key);
 // only this file reads it: it goes to that company's API and nowhere else, and the page never sees it.
 // Offered to everyone since 2026-11-18 (it was the owner's Debug builds only). Before a key is kept the owner agrees, in
 // so many words, that the app sends their data to Anthropic (App Review Guideline 5.1.2(i): third-party AI), and the key is
@@ -11,14 +11,14 @@ import Security
 enum Claude {
   static let offered = true
 
-  static func vendorOf(_ k: String) -> String { k.hasPrefix("sk-ant-") ? "anthropic" : k.hasPrefix("AIza") ? "gemini" : "openai" }
+  static func vendorOf(_ k: String) -> String { k.hasPrefix("sk-ant-") ? "anthropic" : k.hasPrefix("AIza") || k.hasPrefix("AQ.") ? "gemini" : "openai" }
   static var vendor: String? { key.map(vendorOf) }
   static func company(_ v: String) -> String { v == "anthropic" ? "Anthropic" : v == "gemini" ? "Google" : "OpenAI" }
 
   // nil = the company accepts the key; otherwise why not (listing the models costs nothing)
   static func check(_ k: String) async -> String? {
     let k = k.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard k.range(of: "^[A-Za-z0-9_-]{20,400}$", options: .regularExpression) != nil else { return "That doesn't look like an API key (Anthropic's start with sk-ant-, OpenAI's with sk-, Google's with AIza)." }
+    guard k.range(of: "^[A-Za-z0-9_.-]{20,400}$", options: .regularExpression) != nil else { return "That doesn't look like an API key (Anthropic's start with sk-ant-, OpenAI's with sk-, Google's with AQ. or AIza)." }
     let v = vendorOf(k), name = company(v)
     let models = ["anthropic": "https://api.anthropic.com/v1/models", "gemini": "https://generativelanguage.googleapis.com/v1/models"][v] ?? "https://api.openai.com/v1/models"
     var req = URLRequest(url: URL(string: models)!, timeoutInterval: 15)

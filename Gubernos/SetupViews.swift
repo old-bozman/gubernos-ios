@@ -80,7 +80,7 @@ struct SettingsView: View {
             Text("Set ✓").foregroundStyle(.secondary)
             Button("Remove the key", role: .destructive) { Claude.setKey(nil); hasKey = false }
           } else {
-            SecureField("AIza…, sk-ant-… or sk-…", text: $claudeKey).textInputAutocapitalization(.never).autocorrectionDisabled()
+            SecureField("AQ.…, AIza…, sk-ant-… or sk-…", text: $claudeKey).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button(checkingKey ? "Checking…" : "Save") { keyError = nil; askConsent = true }
               .disabled(checkingKey || claudeKey.trimmingCharacters(in: .whitespaces).isEmpty)
             if let keyError { Text(keyError).foregroundStyle(.red) }
