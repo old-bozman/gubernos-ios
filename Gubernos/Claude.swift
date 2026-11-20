@@ -17,7 +17,7 @@ enum Claude {
 
   // nil = the company accepts the key; otherwise why not (listing the models costs nothing)
   static func check(_ k: String) async -> String? {
-    let k = k.trimmingCharacters(in: .whitespacesAndNewlines)
+    let k = k.components(separatedBy: .whitespacesAndNewlines).joined() // copied across a line break: a space and a newline inside
     guard k.range(of: "^[A-Za-z0-9_.-]{20,400}$", options: .regularExpression) != nil else { return "That doesn't look like an API key (Anthropic's start with sk-ant-, OpenAI's with sk-, Google's with AQ. or AIza)." }
     let v = vendorOf(k), name = company(v)
     let models = ["anthropic": "https://api.anthropic.com/v1/models", "gemini": "https://generativelanguage.googleapis.com/v1/models"][v] ?? "https://api.openai.com/v1/models"
@@ -50,7 +50,7 @@ enum Claude {
   // nil or "" removes it; this device only, readable once the phone has been unlocked after a restart (triage runs in the background)
   static func setKey(_ k: String?) {
     SecItemDelete(query as CFDictionary)
-    guard let k = k?.trimmingCharacters(in: .whitespacesAndNewlines), !k.isEmpty else { return }
+    guard let k = k?.components(separatedBy: .whitespacesAndNewlines).joined(), !k.isEmpty else { return }
     var add = query
     add[kSecValueData as String] = Data(k.utf8)
     add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
