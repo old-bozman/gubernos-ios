@@ -28,7 +28,7 @@ export async function asc(method, url, body) {
     method, headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
   });
   const text = await r.text(), j = text ? JSON.parse(text) : {};
-  if (!r.ok) throw new Error(`${method} ${url} → ${r.status} ${(j.errors || []).map((e) => `${e.title}: ${e.detail}`).join('; ')}`);
+  if (!r.ok) throw new Error(`${method} ${url} → ${r.status} ${(j.errors || []).map((e) => `${e.title}: ${e.detail}${e.meta?.associatedErrors ? ` ${JSON.stringify(e.meta.associatedErrors)}` : ''}`).join('; ')}`);
   return j;
 }
 export const appId = async () => (await asc('GET', `/v1/apps?filter[bundleId]=${BUNDLE}`)).data[0]?.id;
