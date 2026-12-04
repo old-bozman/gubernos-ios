@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import StoreKit
 import WidgetKit
 import UniformTypeIdentifiers
 
@@ -124,6 +125,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
       case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
       case "light": UIImpactFeedbackGenerator(style: .light).impactOccurred()
       default: UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+      }
+      return (["ok": true], nil)
+    case "review": // a won day: Apple's rating sheet (Apple decides whether it shows; at most 3 times a year)
+      if let scene = web?.window?.windowScene ?? UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene {
+        AppStore.requestReview(in: scene)
       }
       return (["ok": true], nil)
     case "listen": // voice without the Mac: recognize on the phone, text streams back via window.gubernosSpeech
