@@ -1,5 +1,10 @@
 # Gubernos for iPhone
 
+[![Download on the App Store](https://gubernos.app/app-store-badge.svg)](https://apps.apple.com/app/gubernos/id6825759260)
+
+Gubernos is a personal operating system: tasks, habits, the week's wins and a daily reflection in plain Markdown files in
+your own iCloud, with AI on your own key or your own Mac. Free, no account. This repo is its iPhone and Apple Watch app.
+
 A native shell around the Gubernos web app ([gubernos](https://github.com/old-bozman/gubernos)), separate from it: nothing here
 changes the web app or its deployment.
 
