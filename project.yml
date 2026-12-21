@@ -16,7 +16,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "1.0.1"
+    MARKETING_VERSION: "1.0.2"
     CURRENT_PROJECT_VERSION: "1"
     APP_NAME: Gubernos     # the product name people see (home screen, Share sheet, watch, Siri): change it here only
     DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}   # build.sh takes the first team signed in to Xcode (Settings → Accounts); the paid one (App Groups, 1-year profiles)

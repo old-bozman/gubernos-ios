@@ -3,23 +3,24 @@
 A native shell around the Gubernos web app ([gubernos](https://github.com/old-bozman/gubernos)), separate from it: nothing here
 changes the web app or its deployment.
 
-- **Online** — the Mac answers at its address (Tailscale): the app shows the Mac's Gubernos app, the full thing (agents,
+- **With the Mac** — the Mac answers at its address (Tailscale): the app shows the Mac's Gubernos app, the full thing (agents,
   chat, voice, Google). Same as the home-screen web app, minus Web Push (keep the home-screen app for notifications).
-- **Offline** — the app shows the copy of the web app bundled inside (`web/`, built from gubernos) over the system folder in
+- **The phone alone** — no Mac, or the Mac not reachable: the app shows the copy of the web app bundled inside (`web/`, built from gubernos) over the system folder in
   iCloud you picked. Everything reads and every change saves **straight to the phone's iCloud copy**: before a change the
   app re-reads the files changed elsewhere (the Mac, Obsidian, an agent) and applies the change to the fresh text;
   writes and moves are coordinated (`Gubernos/VaultStore.swift`). If a write fails, that change waits in a queue and goes
   to the Mac when it is reachable (`Gubernos/Outbox.swift`). Risk left: editing the same task on two devices within
-  iCloud's sync delay can leave an iCloud conflict copy. Agents, chat, voice and Plan the day's
-  estimates say "needs the Mac". How it works: gubernos `local/boot.js` runs `lib/core-routes.js` in the page; this
+  iCloud's sync delay can leave an iCloud conflict copy. With the owner's own API key (Gemini, Anthropic or OpenAI, kept
+  in the Keychain) the phone runs the setup talk, the chat, next steps, inbox suggestions, voice into tasks and time
+  estimates itself; agents and the calendar in Plan the day need the Mac. How it works: gubernos `local/boot.js` runs `lib/core-routes.js` in the page; this
   shell hands it the vault's files and writes new ones (`Gubernos/VaultStore.swift`, coordinated with iCloud).
 
-Offline, the day's file (`50_reviews/daily/`, check-ins, Health values, the plan) is never written to iCloud from the
+On the phone alone, the day's file (`50_reviews/daily/`, check-ins, Health values, the plan) is never written to iCloud from the
 phone: those changes wait in the outbox and the Mac merges them. Any other file is written only when the phone has its
 latest version (iCloud status current and unchanged since the page read it); otherwise the change also goes to the Mac.
-While online the app keeps its own copy of the Mac's settings (week start, habits…) for offline use.
+While with the Mac the app keeps its own copy of the Mac's settings (week start, habits…) for the phone alone.
 
-The mode is checked at launch and whenever the app comes back to the foreground; while offline and on screen it checks again every 15 s and on any network change (Wi-Fi, cellular, the Tailscale VPN coming up), so it switches to the Mac by itself.
+The mode is checked at launch and whenever the app comes back to the foreground; while on its own and on screen it checks again every 15 s and on any network change (Wi-Fi, cellular, the Tailscale VPN coming up), so it switches to the Mac by itself.
 
 **Quick capture from outside the app**
 - **Add to Gubernos** (App Intent, `Gubernos/Intents.swift`): Siri ("Add to Gubernos", "Добавь в Gubernos"), the Shortcuts app, the Action
@@ -118,7 +119,7 @@ After changes in gubernos: `./scripts/build-web.sh`, then ⌘R in Xcode. `web/VE
 
 | | |
 |---|---|
-| `Gubernos/GubernosApp.swift` | app entry, online/offline root view |
+| `Gubernos/GubernosApp.swift` | app entry, root view: with the Mac or the phone alone |
 | `Gubernos/Shell.swift` | which mode: is the Mac reachable (`/api/state` within 3 s) |
 | `Gubernos/WebView.swift` | WKWebView, `app://local/` → bundled `web/`, the `gubernos` message bridge (load / write / settings), mic permission, external links |
 | `Gubernos/VaultStore.swift` | the picked folder (bookmark), reading all `.md` (iCloud placeholders requested), writing new files only |
