@@ -108,7 +108,8 @@ wherever the vault is), and in ⚙ (or the web app's Settings → iPhone app) th
 
 The product name people see is one build setting, `APP_NAME` in project.yml (home screen, Share sheet, watch, Siri);
 the web app's is the `application-name` meta in gubernos `public/index.html`. Every target has a `PrivacyInfo.xcprivacy`
-(App Store uploads need them; nothing is collected — data goes only to the owner's Mac and iCloud), and the apps say
+(App Store uploads need them; the app's lists what a bug report the owner sends can hold, the same as the App Privacy
+answers in gubernos `docs/app-store.md`; the others collect nothing), and the apps say
 `ITSAppUsesNonExemptEncryption = false` (HTTPS only).
 
 `./scripts/build.sh sim` builds and runs it in the simulator. Debug builds read two launch variables for tests:
