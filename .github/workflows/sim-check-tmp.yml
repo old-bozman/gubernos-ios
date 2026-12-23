@@ -1,0 +1,28 @@
+# Temporary: builds the app and runs scripts/sim-test.sh for this branch. Removed before the PR is ready.
+name: sim-check (temporary)
+on:
+  push:
+    branches: [claude/project-thread-a17a87]
+permissions:
+  contents: read
+jobs:
+  sim:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: gubernos-ios }
+      - uses: actions/checkout@v4
+        with: { repository: old-bozman/gubernos, ref: claude/project-thread-a17a87, path: gubernos }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+        working-directory: gubernos
+      - name: build and simulator test
+        working-directory: gubernos-ios
+        env: { GUBERNOS_DIR: "${{ github.workspace }}/gubernos", GUBERNOS_APP: "${{ github.workspace }}/gubernos" }
+        run: |
+          ls -d /Applications/Xcode*.app; xcrun simctl list runtimes
+          export DEVELOPER_DIR="$(xcode-select -p)"
+          ./scripts/build.sh sim
+          ./scripts/sim-test.sh --no-build
