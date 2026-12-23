@@ -8,13 +8,17 @@ the shell share (`local/boot.js` there, `Gubernos/WebView.swift` and `Gubernos/O
 - `web/` and `Gubernos.xcodeproj` are generated and not committed. Change `project.yml`, and the web app in its own repo.
 - The app bundles its page: a change to the bridge between them needs a pull request in both repos, on branches of the same name, shipped together.
 
-## Two sessions: cloud and the developer's Mac
+## Working from any session
 
-- **A cloud session** opens a pull request to `main` and stops there. The description says what was not checked. The session on the developer's Mac
-  reviews it and the owner says when to merge.
-- **The simulator check is the Mac session's.** Don't run it on GitHub's Mac runners and don't add temporary workflows for it (2026-12-23: over an
-  hour, no result; the same run on the Mac passed). Write "needs the simulator check on the Mac" in the pull request.
-- TestFlight builds are made on the Mac. An App Store submission and any other change in App Store Connect need the owner's yes.
+Every session (cloud, the developer's Mac, another machine) does the whole job itself; the rules are in gubernos `AGENTS.md` → Working from any
+session. Here:
+
+- **The simulator check**: put the label `sim-check` on the pull request when it's ready, not on every push. GitHub builds the app with gubernos from the
+  branch of the same name (or `dev`), runs `scripts/sim-test.sh` and comments with the result (`.github/workflows/sim.yml`). To run it again, add
+  the label again. No other Mac jobs: GitHub has few free Macs, and a job may wait for one. If none came, try later.
+- **Merge to `main`** after the owner's yes, with a passed simulator check on the last commit.
+- TestFlight builds are still made on a Mac signed in to the developer's team (`scripts/build.sh testflight`); a new one needs a higher
+  `MARKETING_VERSION` than the App Store has. An App Store submission and any other change in App Store Connect need the owner's yes.
 
 ## Testing changes
 

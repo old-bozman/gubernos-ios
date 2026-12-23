@@ -1,0 +1,78 @@
+# The simulator check, asked for with the label `sim-check` on a pull request (AGENTS.md): builds the app and runs scripts/sim-test.sh
+# with gubernos from the branch of the same name, or dev. Only by label, one at a time per branch, 30 minutes at most: standard
+# machines cost nothing in a public repository, but there are few Macs. Never a larger machine (-large, -xlarge): those are paid.
+name: Simulator
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  group: sim-${{ github.event.label.name }}-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  sim:
+    if: github.event.label.name == 'sim-check' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: gubernos-ios
+          persist-credentials: false
+      - name: gubernos, the same branch or dev
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          url=https://github.com/old-bozman/gubernos
+          git clone -q --depth 1 --branch "$BRANCH" "$url" gubernos 2>/dev/null || git clone -q --depth 1 --branch dev "$url" gubernos
+          git -C gubernos log -1 --format='gubernos %h %s'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: gubernos
+      - name: Build
+        working-directory: gubernos-ios
+        env:
+          GUBERNOS_APP: ${{ github.workspace }}/gubernos
+        run: |
+          export DEVELOPER_DIR="$(xcode-select -p)"
+          ./scripts/build.sh sim
+      - name: Simulator check
+        working-directory: gubernos-ios
+        env:
+          GUBERNOS_DIR: ${{ github.workspace }}/gubernos
+        run: |
+          set -o pipefail
+          export DEVELOPER_DIR="$(xcode-select -p)" TMPDIR="$RUNNER_TEMP"
+          ./scripts/sim-test.sh --no-build | tee "$RUNNER_TEMP/result.txt"
+      - name: Screenshots and logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sim-test
+          path: ${{ runner.temp }}/gubernos-simtest.*
+          retention-days: 7
+          if-no-files-found: ignore
+
+  answer:
+    needs: sim
+    if: always() && needs.sim.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - run: |
+          gh pr comment "$PR" --body "Simulator check: **${{ needs.sim.result }}** on ${{ github.event.pull_request.head.sha }} · ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          gh pr edit "$PR" --remove-label sim-check
