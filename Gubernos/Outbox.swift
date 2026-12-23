@@ -8,20 +8,44 @@ import UserNotifications
 enum Outbox {
   struct Result { var applied = 0; var failed: [String] = []; var left = 0 }
 
+  // The queue has several writers: the page (ops queue / settleQueue, WebView.swift), notification buttons, the watch, Siri,
+  // the widget's queue, and the flush. Each adds to its end, or settles the first ones it has read; nobody writes back a
+  // copy read earlier (2026-12-23: a Done from a notification was lost at the page's next change).
+  private static let lock = NSLock()
+  static var changed: (@MainActor () -> Void)? // set by the web view: the open page takes in what was added outside it
+
+  static func read(_ dataDir: URL) -> [[String: Any]] { lock.withLock { load(file(dataDir)) } }
+  static func add(_ ops: [[String: Any]], dataDir: URL) {
+    guard !ops.isEmpty else { return }
+    lock.withLock { save(load(file(dataDir)) + ops, file(dataDir)) }
+  }
+  // the first `count` are dealt with, `keep` of them stay; what was added meanwhile follows
+  static func settle(_ count: Int, keep: [[String: Any]], dataDir: URL) {
+    lock.withLock { save(keep + load(file(dataDir)).dropFirst(count), file(dataDir)) }
+  }
+  static func tellPage() { Task { @MainActor in changed?() } }
+
+  private static func file(_ dataDir: URL) -> URL { dataDir.appendingPathComponent("outbox.json") }
+  private static func load(_ file: URL) -> [[String: Any]] {
+    (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+  }
+  private static func save(_ ops: [[String: Any]], _ file: URL) {
+    if ops.isEmpty { try? FileManager.default.removeItem(at: file) }
+    else if let out = try? JSONSerialization.data(withJSONObject: ops) { try? out.write(to: file, options: .atomic) }
+  }
+
   // The habits widget queues check-ins made without the Mac in the App Group (Shared/AppGroup.swift): they join this
   // outbox (so the offline app shows them too, local/boot.js replays it) and go to the Mac with the rest.
   static func adoptWidgetQueue(dataDir: URL) {
     let ops = AppGroup.takeQueue()
     guard !ops.isEmpty else { return }
-    let file = dataDir.appendingPathComponent("outbox.json")
-    let have = ((try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] }) ?? []
-    if let out = try? JSONSerialization.data(withJSONObject: have + ops) { try? out.write(to: file, options: .atomic) }
+    add(ops, dataDir: dataDir)
+    tellPage()
   }
 
   static func flush(to base: URL, dataDir: URL) async -> Result {
-    let file = dataDir.appendingPathComponent("outbox.json")
-    guard let data = try? Data(contentsOf: file),
-          let ops = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]], !ops.isEmpty else { return Result() }
+    let ops = read(dataDir)
+    guard !ops.isEmpty else { return Result() }
     var result = Result()
     var keep: [[String: Any]] = []
     for (i, original) in ops.enumerated() {
@@ -45,8 +69,7 @@ enum Outbox {
       result.failed.append("\(method) \(path) — \(why)")
     }
     result.left = keep.count
-    if keep.isEmpty { try? FileManager.default.removeItem(at: file) }
-    else if let out = try? JSONSerialization.data(withJSONObject: keep) { try? out.write(to: file, options: .atomic) }
+    settle(ops.count, keep: keep, dataDir: dataDir)
     if !result.failed.isEmpty {
       let log = dataDir.appendingPathComponent("outbox-failed.log")
       let lines = result.failed.map { "\(ISO8601DateFormatter().string(from: Date())) \($0)\n" }.joined()

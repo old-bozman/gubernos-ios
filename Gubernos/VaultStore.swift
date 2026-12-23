@@ -31,6 +31,8 @@ final class VaultStore: ObservableObject {
     guard url.startAccessingSecurityScopedResource() else { lastError = "No access to that folder"; return }
     do {
       let data = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+      // another folder: the copy kept from the last one must not stand in for this one's files (loadMarkdown)
+      if url.standardizedFileURL != folder?.standardizedFileURL { try? FileManager.default.removeItem(at: cacheFile) }
       UserDefaults.standard.set(data, forKey: key)
       folder = url
       lastError = nil
