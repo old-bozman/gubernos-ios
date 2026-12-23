@@ -1,5 +1,6 @@
 import Foundation
 import UserNotifications
+import CryptoKit
 
 // Edits made offline (the web app's local mode queues them in gubernos-data/outbox.json — gubernos local/boot.js) are sent
 // to the Mac in order when it is reachable again, before the app switches to the Mac's page. The Mac stays the only
@@ -23,6 +24,18 @@ enum Outbox {
   static func settle(_ count: Int, keep: [[String: Any]], dataDir: URL) {
     lock.withLock { save(keep + load(file(dataDir)).dropFirst(count), file(dataDir)) }
   }
+  // this iPhone alone, another folder picked: the first one's changes are set aside, and are back when it is picked again
+  static func changeFolder(from old: String, to new: String, dataDir: URL) {
+    func aside(_ folder: String) -> URL {
+      let name = SHA256.hash(data: Data(folder.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
+      return dataDir.appendingPathComponent("outbox-\(name).json")
+    }
+    lock.withLock {
+      save(load(aside(old)) + load(file(dataDir)), aside(old))
+      save(load(aside(new)), file(dataDir))
+      save([], aside(new))
+    }
+  }
   static func tellPage() { Task { @MainActor in changed?() } }
 
   private static func file(_ dataDir: URL) -> URL { dataDir.appendingPathComponent("outbox.json") }
@@ -43,14 +56,26 @@ enum Outbox {
     tellPage()
   }
 
+  private static func logFailed(_ text: String, dataDir: URL) {
+    let log = dataDir.appendingPathComponent("outbox-failed.log"), line = "\(ISO8601DateFormatter().string(from: Date())) \(text)\n"
+    if let h = try? FileHandle(forWritingTo: log) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() } else { try? line.write(to: log, atomically: true, encoding: .utf8) }
+  }
+
   static func flush(to base: URL, dataDir: URL) async -> Result {
     let ops = read(dataDir)
     guard !ops.isEmpty else { return Result() }
     var result = Result()
     var keep: [[String: Any]] = []
+    // each change leaves the queue as soon as the Mac has it: closed halfway, the app goes on from there. One the Mac saved but
+    // whose answer never came goes again with the same time: the Mac knows it (gubernos lib/offline-seen.js).
+    func settled(_ stays: [[String: Any]] = []) {
+      let count = keep.count + 1
+      keep += stays
+      settle(count, keep: keep, dataDir: dataDir)
+    }
     for (i, original) in ops.enumerated() {
       var op = original
-      guard let method = op["method"] as? String, let path = op["url"] as? String, let url = URL(string: path, relativeTo: base) else { continue }
+      guard let method = op["method"] as? String, let path = op["url"] as? String, let url = URL(string: path, relativeTo: base) else { settled(); continue }
       var req = URLRequest(url: url, timeoutInterval: 15)
       req.addMacToken()
       req.httpMethod = method
@@ -59,21 +84,19 @@ enum Outbox {
       // when it was made on the phone (the Mac stamps completed / saved with it) and why it couldn't go to iCloud directly
       if let at = op["at"] as? String { req.setValue(at, forHTTPHeaderField: "X-Gubernos-At") }
       if let why = op["why"] as? String { req.setValue(why.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "", forHTTPHeaderField: "X-Gubernos-Why") }
-      guard let (reply, response) = try? await URLSession.shared.data(for: req) else { keep.append(contentsOf: ops[i...]); break } // the Mac is gone again
+      guard let (reply, response) = try? await URLSession.shared.data(for: req) else { result.left = ops.count - i; break } // the Mac is gone again
       let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-      if (200..<300).contains(code) { result.applied += 1; continue }
-      if code >= 500 { keep.append(contentsOf: ops[i...]); break }
+      if (200..<300).contains(code) { result.applied += 1; settled(); continue }
+      if code >= 500 { result.left = ops.count - i; break }
       let tries = op["tries"] as? Int ?? 0
-      if code == 404, tries < 3 { op["tries"] = tries + 1; keep.append(op); continue }
+      if code == 404, tries < 3 { op["tries"] = tries + 1; settled([op]); continue }
       let why = (try? JSONSerialization.jsonObject(with: reply) as? [String: Any])?["error"] as? String ?? "HTTP \(code)"
       result.failed.append("\(method) \(path) — \(why)")
+      logFailed(result.failed.last!, dataDir: dataDir)
+      settled()
     }
-    result.left = keep.count
-    settle(ops.count, keep: keep, dataDir: dataDir)
+    result.left += keep.count
     if !result.failed.isEmpty {
-      let log = dataDir.appendingPathComponent("outbox-failed.log")
-      let lines = result.failed.map { "\(ISO8601DateFormatter().string(from: Date())) \($0)\n" }.joined()
-      if let h = try? FileHandle(forWritingTo: log) { h.seekToEndOfFile(); h.write(Data(lines.utf8)); try? h.close() } else { try? lines.write(to: log, atomically: true, encoding: .utf8) }
       let content = UNMutableNotificationContent()
       content.title = "\(result.failed.count) offline change\(result.failed.count == 1 ? "" : "s") couldn't be applied"
       content.body = result.failed.prefix(3).joined(separator: "\n")

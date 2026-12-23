@@ -28,11 +28,16 @@ final class VaultStore: ObservableObject {
   init() { restore() }
 
   func choose(_ url: URL) {
-    guard url.startAccessingSecurityScopedResource() else { lastError = "No access to that folder"; return }
+    // (a plain path has no scope to open: simulator tests)
+    guard url.startAccessingSecurityScopedResource() || FileManager.default.isReadableFile(atPath: url.path) else { lastError = "No access to that folder"; return }
     do {
       let data = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
       // another folder: the copy kept from the last one must not stand in for this one's files (loadMarkdown)
       if url.standardizedFileURL != folder?.standardizedFileURL { try? FileManager.default.removeItem(at: cacheFile) }
+      // …nor the changes still waiting for that one be made in this one's files. With a Mac they go to the Mac, whatever the folder.
+      let path = url.standardizedFileURL.path, last = folder?.standardizedFileURL.path ?? UserDefaults.standard.string(forKey: "folderPath")
+      if let last, last != path, (UserDefaults.standard.string(forKey: "macAddress") ?? "").isEmpty { Outbox.changeFolder(from: last, to: path, dataDir: dataDir) }
+      UserDefaults.standard.set(path, forKey: "folderPath")
       UserDefaults.standard.set(data, forKey: key)
       folder = url
       lastError = nil
