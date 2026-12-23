@@ -35,7 +35,7 @@ final class VaultStore: ObservableObject {
       // another folder: the copy kept from the last one must not stand in for this one's files (loadMarkdown)
       if url.standardizedFileURL != folder?.standardizedFileURL { try? FileManager.default.removeItem(at: cacheFile) }
       // …nor the changes still waiting for that one be made in this one's files. With a Mac they go to the Mac, whatever the folder.
-      let path = url.standardizedFileURL.path, last = folder?.standardizedFileURL.path ?? UserDefaults.standard.string(forKey: "folderPath")
+      let path = url.resolvingSymlinksInPath().path, last = folder?.resolvingSymlinksInPath().path ?? UserDefaults.standard.string(forKey: "folderPath")
       if let last, last != path, (UserDefaults.standard.string(forKey: "macAddress") ?? "").isEmpty { Outbox.changeFolder(from: last, to: path, dataDir: dataDir) }
       UserDefaults.standard.set(path, forKey: "folderPath")
       UserDefaults.standard.set(data, forKey: key)
