@@ -190,8 +190,20 @@ launch "SIMCTL_CHILD_GUBERNOS_VAULT=$OUT/alone" "SIMCTL_CHILD_GUBERNOS_SWITCH_VA
 for _ in $(seq 1 40); do grep -q 'Only in the other folder' "$page" 2>/dev/null && break; sleep 1; done
 grep -q 'Only in the other folder' "$page" 2>/dev/null || fail "7. the page still shows the first folder: $(head -c 300 "$page" 2>/dev/null)"
 [[ "$(cat "$queue" 2>/dev/null || echo '[]')" == "[]" ]] || fail "7. the first folder's waiting change came along: $(cat "$queue")"
-grep -q '/api/timers/x/stop' "$(data_dir)"/gubernos-data/outbox-*.json 2>/dev/null || fail "7. the first folder's waiting change is lost"
+grep -qE 'timers.{1,2}x.{1,2}stop' "$(data_dir)"/gubernos-data/outbox-*.json 2>/dev/null || fail "7. the first folder's waiting change is lost" # Swift writes / as \/
 shot 7-other; ok "7. another folder → the page shows its tasks, the first one's waiting changes are set aside"
+# …and the same folder picked again, its path spelled another way (/private/var is /var): its queue stays
+xcrun simctl terminate "$dev" app.gubernos 2>/dev/null || true
+echo '[{"method":"POST","url":"/api/timers/y/stop","body":"{}","at":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","why":"sim-test"}]' > "$queue"
+prefs="$(xcrun simctl get_app_container "$dev" app.gubernos data)/Library/Preferences/app.gubernos" # what the app itself wrote
+xcrun simctl spawn "$dev" defaults delete "$prefs" folderPath # written again when the folder is picked
+real="$(cd "$OUT/other" && pwd -P)"; [[ "$real" != "$OUT/other" ]] || real="$OUT/./other"
+launch "SIMCTL_CHILD_GUBERNOS_VAULT=$OUT/other" "SIMCTL_CHILD_GUBERNOS_SWITCH_VAULT=$real"
+for _ in $(seq 1 30); do xcrun simctl spawn "$dev" defaults read "$prefs" folderPath >/dev/null 2>&1 && break; sleep 1; done
+xcrun simctl spawn "$dev" defaults read "$prefs" folderPath >/dev/null 2>&1 || fail "7. the same folder wasn't picked again"
+sleep 2
+grep -qE 'timers.{1,2}y.{1,2}stop' "$queue" 2>/dev/null || fail "7. the same folder picked again lost its waiting change"
+ok "7. the same folder again → its waiting change stays"
 xcrun simctl terminate "$dev" app.gubernos 2>/dev/null || true
 
 # 8. nothing crashed: the simulator's crash reports land in the Mac's DiagnosticReports, with the simulator's id inside
