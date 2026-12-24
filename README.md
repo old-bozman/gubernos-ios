@@ -20,8 +20,9 @@ changes the web app or its deployment.
   estimates itself; agents and the calendar in Plan the day need the Mac. How it works: gubernos `local/boot.js` runs `lib/core-routes.js` in the page; this
   shell hands it the vault's files and writes new ones (`Gubernos/VaultStore.swift`, coordinated with iCloud).
 
-On the phone alone, the day's file (`50_reviews/daily/`, check-ins, Health values, the plan) is never written to iCloud from the
-phone: those changes wait in the outbox and the Mac merges them. Any other file is written only when the phone has its
+With a Mac that is away, the day's file (`50_reviews/daily/`, check-ins, Health values, the plan) is never written to iCloud
+from the phone: those changes wait in the outbox and the Mac merges them. With no Mac set the phone is its only writer and
+saves it like any other file. Any other file is written only when the phone has its
 latest version (iCloud status current and unchanged since the page read it); otherwise the change also goes to the Mac.
 While with the Mac the app keeps its own copy of the Mac's settings (week start, habits…) for the phone alone.
 
