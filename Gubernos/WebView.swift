@@ -44,6 +44,7 @@ struct WebView: UIViewRepresentable {
       guard let data = try? JSONSerialization.data(withJSONObject: msg), let json = String(data: data, encoding: .utf8) else { return }
       web?.evaluateJavaScript("window.gubernosSpeech && window.gubernosSpeech(\(json))")
     }
+    Outbox.changed = { [weak web] in web?.evaluateJavaScript("window.gubernosQueueChanged && window.gubernosQueueChanged()") }
     Reminders.shared.openTask = { [weak web] id in // a tapped reminder → that task
       guard id.range(of: #"^[\w.-]+$"#, options: .regularExpression) != nil else { return }
       web?.evaluateJavaScript("location.hash = '#/task/\(id)'")
@@ -101,6 +102,15 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
       if let mirrorOnly, path.hasPrefix("/vault/") { return (nil, mirrorOnly) }
       do { try await Task.detached { try VaultStore.write(path: path, text: text, vault: vault, data: data, base: base) }.value; return (["ok": true], nil) }
       catch { return (nil, error.localizedDescription) }
+    case "queue": // a change that waits for the Mac (Outbox.swift; gubernos local/boot.js)
+      Outbox.add(body["items"] as? [[String: Any]] ?? [], dataDir: data)
+      return (["ok": true], nil)
+    case "queued":
+      return (Outbox.read(data), nil)
+    case "settleQueue": // the phone alone: these are in the files now, but for `keep`
+      guard let count = (body["count"] as? NSNumber)?.intValue, let keep = body["keep"] as? [[String: Any]] else { return (nil, "bad settleQueue") }
+      Outbox.settle(count, keep: keep, dataDir: data)
+      return (["ok": true], nil)
     case "refresh": // files changed elsewhere since the page last looked
       guard let vault else { return (nil, "no vault folder chosen") }
       let since = (body["since"] as? Double) ?? 0
@@ -250,6 +260,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
   private func selftest(_ webView: WKWebView) {
     // SIMCTL_CHILD_GUBERNOS_JS="…": run this script on the page once it's up (UI checks: open a card, screenshot with simctl)
     if let js = ProcessInfo.processInfo.environment["GUBERNOS_JS"], !js.isEmpty { webView.evaluateJavaScript("setTimeout(() => { \(js) }, 2500)") }
+    // SIMCTL_CHILD_GUBERNOS_SWITCH_VAULT=/another/vault: once the page is up, "Choose another folder" with that one
+    if let p = ProcessInfo.processInfo.environment["GUBERNOS_SWITCH_VAULT"], !p.isEmpty, shell.vault.folder?.path != p {
+      Task { @MainActor in try? await Task.sleep(for: .seconds(4)); shell.vault.choose(URL(fileURLWithPath: p, isDirectory: true)) }
+    }
     let mode = ProcessInfo.processInfo.environment["GUBERNOS_SELFTEST"] ?? ""
     guard webView.url?.scheme == "app", !mode.isEmpty else { return }
     if mode == "edit" { // an offline edit: complete the first open task with a date (queued for the Mac)

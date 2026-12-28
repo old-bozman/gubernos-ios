@@ -6,7 +6,9 @@
 #   3. the server stopped                 → the offline app renders on that copy; a task made offline waits in the outbox
 #   4. the server back                    → the task reaches the server's vault, the outbox empties
 #   5. Settings                           → This iPhone shows the app's own settings, and a change reaches the app
-#   6. nothing crashed                    → no crash report from the app or its widgets (iOS loads the widgets on install;
+#   6. this iPhone alone, no Mac          → the day's file and a change queued by the app itself reach the owner's folder
+#   7. another folder picked              → the page shows that folder's tasks without a restart
+#   8. nothing crashed                    → no crash report from the app or its widgets (iOS loads the widgets on install;
 #                                           a widget that aborts leaves every widget of the app blank)
 # Screenshots of each step go to the printed folder. Exit 1 on the first failed check.
 #   scripts/sim-test.sh            (builds first: scripts/build.sh sim)
@@ -115,6 +117,36 @@ grep -rlq 'Selftest from the iOS app' "$OUT/vault/10_tasks" || fail "4. the offl
 [[ "$(cat "$(data_dir)/gubernos-data/outbox.json" 2>/dev/null || echo '[]')" == "[]" ]] || fail "4. the outbox didn't empty"
 sleep 2; shot 4-back; ok "4. Mac back → the task reached it, the outbox is empty"
 
+# 4b. closed halfway through sending: what the Mac has is off the queue, the rest is not. A Mac that saves the first change
+# and never answers the second
+queue="$(data_dir)/gubernos-data/outbox.json"
+stop_server
+xcrun simctl terminate "$dev" app.gubernos 2>/dev/null || true
+at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+first='{"method":"POST","url":"/api/items","body":"{\"text\":\"Sent first\"}","at":"'"$at"'","why":"sim-test"}'
+second='{"method":"POST","url":"/api/items","body":"{\"text\":\"Sent second\"}","at":"'"$at"'","why":"sim-test"}'
+echo "[$first,$second]" > "$queue"
+node -e 'let n=0;require("http").createServer((q,r)=>{if(q.method==="POST"&&q.url==="/api/items"&&++n>1)return;r.writeHead(200,{"content-type":"application/json"}).end("{}")}).listen(+process.argv[1],"127.0.0.1")' "$PORT" &
+SERVER_PID=$!
+sleep 1; launch
+for _ in $(seq 1 12); do grep -q 'Sent first' "$queue" || break; sleep 1; done
+xcrun simctl terminate "$dev" app.gubernos 2>/dev/null || true
+grep -q 'Sent first' "$queue" && fail "4b. the change the Mac has is still in the queue"
+grep -q 'Sent second' "$queue" || fail "4b. the change the Mac never answered is gone"
+stop_server
+# …and one the Mac saved without the phone hearing goes again: still one item
+echo "[$first,$second]" > "$queue"
+start_server
+curl -sf -o /dev/null -X POST -H 'content-type: application/json' -H "X-Gubernos-At: $at" -d '{"text":"Sent first"}' "http://127.0.0.1:$PORT/api/items"
+launch
+for _ in $(seq 1 25); do [[ "$(cat "$queue" 2>/dev/null || echo '[]')" == "[]" ]] && break; sleep 1; done
+[[ "$(cat "$queue" 2>/dev/null || echo '[]')" == "[]" ]] || fail "4b. the outbox didn't empty"
+for t in 'Sent first' 'Sent second'; do
+  n=$(grep -rl "$t" "$OUT/vault/01_inbox" "$OUT/vault/80_archive" 2>/dev/null | wc -l | tr -d ' ')
+  [[ "$n" == 1 ]] || fail "4b. “$t” is in the vault $n times"
+done
+ok "4b. closed halfway through sending → the rest is sent at the next start, nothing twice"
+
 # 5. Settings → This iPhone: the page asks the app for its settings (op native) and switches one (op setNative)
 SET_JS='location.hash="#/settings"; setTimeout(async () => { const h = window.webkit.messageHandlers.gubernos; const before = await h.postMessage({ op: "native" }); const after = await h.postMessage({ op: "setNative", key: "checkins", value: !before.checkins }); await new Promise((r) => setTimeout(r, 1500)); const groups = [...document.querySelectorAll(".settings h2.set-g")].map((x) => x.textContent); const rows = [...document.querySelectorAll(".settings .set-row .set-l")].map((l) => l.firstChild.textContent.trim()); h.postMessage({ op: "write", path: "/data/native.json", text: JSON.stringify({ before, after, groups, rows }) }); }, 1500)'
 f="$(data_dir)/gubernos-data/native.json"
@@ -135,12 +167,51 @@ sleep 1; shot 5-settings; ok "5. Settings → This iPhone: the app's own setting
 stop_server
 xcrun simctl terminate "$dev" app.gubernos 2>/dev/null || true
 
-# 6. nothing crashed: the simulator's crash reports land in the Mac's DiagnosticReports, with the simulator's id inside
+# 6. this iPhone alone: a folder and no Mac. #1 set on the page, and an inbox item the app queued (the watch), are saved into it
+xcrun simctl spawn "$dev" defaults delete app.gubernos macAddress
+node "$GUB/scripts/kit.mjs" vault --vault "$OUT/alone" --name Tester >/dev/null
+echo '[{"method":"POST","url":"/api/items","body":"{\"text\":\"Said to the watch\",\"source\":\"watch\"}","at":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","why":"from the watch"}]' > "$queue"
+launch "SIMCTL_CHILD_GUBERNOS_VAULT=$OUT/alone" 'SIMCTL_CHILD_GUBERNOS_JS=fetch("/api/day/one", { method: "PUT", body: JSON.stringify({ text: "Alone on the phone" }) })'
+wait_log 'mode offline ready=true mirror=false' 30 || fail "6. expected the phone on its own folder; log: $(shell_log | tail -3)"
+for _ in $(seq 1 20); do grep -rq 'Alone on the phone' "$OUT/alone/50_reviews/daily" 2>/dev/null && break; sleep 1; done
+grep -rq 'Alone on the phone' "$OUT/alone/50_reviews/daily" 2>/dev/null || fail "6. the day's file isn't in the folder"
+grep -rq 'Said to the watch' "$OUT/alone/01_inbox" || fail "6. what the app queued isn't in the folder"
+[[ "$(cat "$queue" 2>/dev/null || echo '[]')" == "[]" ]] || fail "6. changes still wait for a Mac there isn't: $(cat "$queue")"
+shot 6-alone; ok "6. this iPhone alone → the day's file and the app's queue are saved into the folder"
+
+# 7. another folder picked in Settings
+node "$GUB/scripts/kit.mjs" vault --vault "$OUT/other" --name Tester >/dev/null
+mkdir -p "$OUT/other/10_tasks"
+printf -- '---\ntype: task\ntitle: "Only in the other folder"\nstatus: new\npriority: planned\nassigned: me\ndue: %s\n---\n\n# Only in the other folder\n' "$(date +%Y-%m-%d)" > "$OUT/other/10_tasks/other.md"
+page="$(data_dir)/gubernos-data/page.json"; rm -f "$page"
+# a change that needs a Mac waits: it belongs to the first folder and is set aside with it
+echo '[{"method":"POST","url":"/api/timers/x/stop","body":"{}","at":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","why":"sim-test"}]' > "$queue"
+launch "SIMCTL_CHILD_GUBERNOS_VAULT=$OUT/alone" "SIMCTL_CHILD_GUBERNOS_SWITCH_VAULT=$OUT/other" "SIMCTL_CHILD_GUBERNOS_JS=$PAGE_JS"
+for _ in $(seq 1 40); do grep -q 'Only in the other folder' "$page" 2>/dev/null && break; sleep 1; done
+grep -q 'Only in the other folder' "$page" 2>/dev/null || fail "7. the page still shows the first folder: $(head -c 300 "$page" 2>/dev/null)"
+[[ "$(cat "$queue" 2>/dev/null || echo '[]')" == "[]" ]] || fail "7. the first folder's waiting change came along: $(cat "$queue")"
+grep -qE 'timers.{1,2}x.{1,2}stop' "$(data_dir)"/gubernos-data/outbox-*.json 2>/dev/null || fail "7. the first folder's waiting change is lost" # Swift writes / as \/
+shot 7-other; ok "7. another folder → the page shows its tasks, the first one's waiting changes are set aside"
+# …and the same folder picked again, its path spelled another way (/private/var is /var): its queue stays
+xcrun simctl terminate "$dev" app.gubernos 2>/dev/null || true
+echo '[{"method":"POST","url":"/api/timers/y/stop","body":"{}","at":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","why":"sim-test"}]' > "$queue"
+prefs="$(xcrun simctl get_app_container "$dev" app.gubernos data)/Library/Preferences/app.gubernos" # what the app itself wrote
+xcrun simctl spawn "$dev" defaults delete "$prefs" folderPath # written again when the folder is picked
+real="$(cd "$OUT/other" && pwd -P)"; [[ "$real" != "$OUT/other" ]] || real="$OUT/./other"
+launch "SIMCTL_CHILD_GUBERNOS_VAULT=$OUT/other" "SIMCTL_CHILD_GUBERNOS_SWITCH_VAULT=$real"
+for _ in $(seq 1 30); do xcrun simctl spawn "$dev" defaults read "$prefs" folderPath >/dev/null 2>&1 && break; sleep 1; done
+xcrun simctl spawn "$dev" defaults read "$prefs" folderPath >/dev/null 2>&1 || fail "7. the same folder wasn't picked again"
+sleep 2
+grep -qE 'timers.{1,2}y.{1,2}stop' "$queue" 2>/dev/null || fail "7. the same folder picked again lost its waiting change"
+ok "7. the same folder again → its waiting change stays"
+xcrun simctl terminate "$dev" app.gubernos 2>/dev/null || true
+
+# 8. nothing crashed: the simulator's crash reports land in the Mac's DiagnosticReports, with the simulator's id inside
 sleep 5 # the report is written a moment after the crash
 crashed=$(find "$HOME/Library/Logs/DiagnosticReports" -name 'Gubernos*.ips' -newer "$OUT/.start" -exec grep -l "$dev" {} + 2>/dev/null || true)
 if [[ -n "$crashed" ]]; then
   cp $crashed "$OUT/" 2>/dev/null || true
-  fail "6. crashed: $(echo "$crashed" | xargs -n1 basename | tr '\n' ' ')(reports copied to the folder)"
+  fail "8. crashed: $(echo "$crashed" | xargs -n1 basename | tr '\n' ' ')(reports copied to the folder)"
 fi
-ok "6. nothing crashed (app, widgets)"
+ok "8. nothing crashed (app, widgets)"
 echo "all good · screenshots: $OUT"

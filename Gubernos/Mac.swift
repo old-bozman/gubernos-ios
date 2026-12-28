@@ -47,9 +47,8 @@ enum Mac {
   // the app's outbox (the same file the offline web app queues into, VaultStore.dataDir)
   static let dataDir = appDataDir()
   static func queue(_ op: [String: Any]) {
-    let file = dataDir.appendingPathComponent("outbox.json")
-    let have = ((try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] }) ?? []
-    if let out = try? JSONSerialization.data(withJSONObject: have + [op]) { try? out.write(to: file, options: .atomic) }
+    Outbox.add([op], dataDir: dataDir)
+    Outbox.tellPage()
   }
 
   static func today(_ d: Date = Date()) -> String { stamp("yyyy-MM-dd", d) }

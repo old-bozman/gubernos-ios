@@ -58,7 +58,9 @@ struct RootView: View {
         if !shell.pageShown { LoaderView().transition(.opacity) }
       case .offline:
         if shell.vault.isReady {
-          WebView(start: .bundled).ignoresSafeArea()
+          // another folder picked in Settings: a new page over it (the old one kept showing the last folder's tasks)
+          WebView(start: .bundled).ignoresSafeArea().id(shell.vault.offlineFolder)
+            .onChange(of: shell.vault.offlineFolder) { shell.pageShown = false }
           if !shell.pageShown { LoaderView().transition(.opacity) }
         } else { SetupView() }
       }

@@ -118,10 +118,7 @@ struct LogHabitIntent: AppIntent {
       }
     }
     // no Mac: queue it (gubernos's offline queue format) with the time it was made
-    let store = VaultStore(), file = store.dataDir.appendingPathComponent("outbox.json")
-    var ops = ((try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] }) ?? []
-    ops.append(["method": "PUT", "url": path, "body": json, "at": ISO8601DateFormatter().string(from: Date()), "why": "logged from a shortcut without the Mac"])
-    try JSONSerialization.data(withJSONObject: ops).write(to: file, options: .atomic)
+    Mac.queue(["method": "PUT", "url": path, "body": json, "at": ISO8601DateFormatter().string(from: Date()), "why": "logged from a shortcut without the Mac"])
     return .result(dialog: "\(said) \(habit.title) — saved; it reaches your Mac when it's back")
   }
 }
