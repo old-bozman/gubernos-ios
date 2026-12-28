@@ -133,14 +133,28 @@ final class VaultStore: ObservableObject {
     return (files, pending)
   }
 
+  // `url`'s path inside `folder` ("10_tasks/x.md"), nil when it's outside. By the text of the paths only.
+  // AICODE-NOTE: not standardizedFileURL: it drops "/private" from a path only when the file exists, and the folder picked on
+  // an iPhone is /private/var/mobile/… — so every new file looked "outside the folder" and every completed task's move too:
+  // they waited in the queue for the Mac, and with no Mac they never reached the owner's files (found 2026-12-28).
+  nonisolated static func within(_ folder: URL, _ url: URL) -> String? {
+    func plain(_ u: URL) -> [Substring] {
+      var out: [Substring] = []
+      for part in u.path.split(separator: "/") where part != "." { if part == ".." { _ = out.popLast() } else { out.append(part) } }
+      return out.first == "private" ? Array(out.dropFirst()) : out
+    }
+    let base = plain(folder), path = plain(url)
+    guard path.count > base.count, path.starts(with: base) else { return nil }
+    return path.dropFirst(base.count).joined(separator: "/")
+  }
+
   // One pass over the folder: the files readable now, and the relative paths of those still in the cloud (requested).
   nonisolated static func scan(_ root: URL) -> (files: [String: [String: Any]], missing: [String]) {
     var files: [String: [String: Any]] = [:]
     var missing: [String] = []
     let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
     guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: []) else { return (files, missing) }
-    let base = root.standardizedFileURL.path
-    let relative = { (u: URL) in String(u.standardizedFileURL.path.dropFirst(base.count + 1)) }
+    let relative = { (u: URL) in within(root, u) ?? u.lastPathComponent }
     for case let url as URL in walker {
       let name = url.lastPathComponent
       let values = try? url.resourceValues(forKeys: Set(keys))
@@ -176,8 +190,7 @@ final class VaultStore: ObservableObject {
     var paths: [String] = []
     let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
     guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: []) else { return (files, paths) }
-    let base = root.standardizedFileURL.path
-    let relative = { (u: URL) in String(u.standardizedFileURL.path.dropFirst(base.count + 1)) }
+    let relative = { (u: URL) in within(root, u) ?? u.lastPathComponent }
     for case let url as URL in walker {
       let name = url.lastPathComponent
       let values = try? url.resourceValues(forKeys: Set(keys))
@@ -207,8 +220,7 @@ final class VaultStore: ObservableObject {
     guard from.hasPrefix("/vault/"), to.hasPrefix("/vault/") else { throw ShellError("can only move inside the vault") }
     let src = vault.appendingPathComponent(String(from.dropFirst("/vault/".count)))
     let dst = vault.appendingPathComponent(String(to.dropFirst("/vault/".count)))
-    let root = vault.standardizedFileURL.path
-    guard src.standardizedFileURL.path.hasPrefix(root), dst.standardizedFileURL.path.hasPrefix(root) else { throw ShellError("outside the vault") }
+    guard within(vault, src) != nil, within(vault, dst) != nil else { throw ShellError("outside the vault") }
     // a retry of a move that already went through (the first reply got lost) is fine
     if !FileManager.default.fileExists(atPath: src.path), FileManager.default.fileExists(atPath: dst.path) { return }
     guard !FileManager.default.fileExists(atPath: dst.path) else { throw ShellError("\(dst.lastPathComponent) already exists") }
@@ -243,7 +255,7 @@ final class VaultStore: ObservableObject {
     } else if path.hasPrefix("/data/") {
       target = data.appendingPathComponent(String(path.dropFirst("/data/".count)))
     } else { throw ShellError("can't write \(path)") }
-    guard target.standardizedFileURL.path.hasPrefix((path.hasPrefix("/vault/") ? vault! : data).standardizedFileURL.path) else { throw ShellError("outside the folder: \(path)") }
+    guard within(path.hasPrefix("/vault/") ? vault! : data, target) != nil else { throw ShellError("outside the folder: \(path)") }
     // never write over a version the phone hasn't got: iCloud still bringing a newer one, or changed since the page read it
     // (the page then sends the change to the Mac, which merges it — gubernos local/boot.js)
     if path.hasPrefix("/vault/"), FileManager.default.fileExists(atPath: target.path) {

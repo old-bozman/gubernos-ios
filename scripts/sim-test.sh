@@ -6,7 +6,8 @@
 #   3. the server stopped                 → the offline app renders on that copy; a task made offline waits in the outbox
 #   4. the server back                    → the task reaches the server's vault, the outbox empties
 #   5. Settings                           → This iPhone shows the app's own settings, and a change reaches the app
-#   6. this iPhone alone, no Mac          → the day's file and a change queued by the app itself reach the owner's folder;
+#   6. this iPhone alone, no Mac          → the day's file, a new and a completed task and a change queued by the
+#                                           app itself reach the owner's folder (on a /private/var/… path, as on an iPhone);
 #                                           a bug report reaches the relay (a stand-in)
 #   7. another folder picked              → the page shows that folder's tasks without a restart
 #   8. nothing crashed                    → no crash report from the app or its widgets (iOS loads the widgets on install;
@@ -171,18 +172,22 @@ xcrun simctl terminate "$dev" app.gubernos 2>/dev/null || true
 # 6. this iPhone alone: a folder and no Mac. #1 set on the page, and an inbox item the app queued (the watch), are saved into it
 xcrun simctl spawn "$dev" defaults delete app.gubernos macAddress
 node "$GUB/scripts/kit.mjs" vault --vault "$OUT/alone" --name Tester >/dev/null
+ALONE="$(cd "$OUT/alone" && pwd -P)" # /private/var/…, as a folder picked on an iPhone: new files were refused there (2026-12-28)
 echo '[{"method":"POST","url":"/api/items","body":"{\"text\":\"Said to the watch\",\"source\":\"watch\"}","at":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","why":"from the watch"}]' > "$queue"
-launch "SIMCTL_CHILD_GUBERNOS_VAULT=$OUT/alone" 'SIMCTL_CHILD_GUBERNOS_JS=fetch("/api/day/one", { method: "PUT", body: JSON.stringify({ text: "Alone on the phone" }) })'
+launch "SIMCTL_CHILD_GUBERNOS_VAULT=$ALONE" 'SIMCTL_CHILD_GUBERNOS_JS=fetch("/api/day/one", { method: "PUT", body: JSON.stringify({ text: "Alone on the phone" }) }).then(() => fetch("/api/tasks", { method: "POST", body: JSON.stringify({ title: "Done on the phone" }) })).then((r) => r.json()).then((t) => fetch("/api/tasks/" + t.id + "/complete", { method: "POST", body: "{}" }))'
 wait_log 'mode offline ready=true mirror=false' 30 || fail "6. expected the phone on its own folder; log: $(shell_log | tail -3)"
 for _ in $(seq 1 20); do grep -rq 'Alone on the phone' "$OUT/alone/50_reviews/daily" 2>/dev/null && break; sleep 1; done
 grep -rq 'Alone on the phone' "$OUT/alone/50_reviews/daily" 2>/dev/null || fail "6. the day's file isn't in the folder"
+grep -rq 'Alone on the phone' "$OUT/alone/10_tasks" || fail "6. the new task isn't in the folder"
+for _ in $(seq 1 10); do grep -rq 'Done on the phone' "$OUT/alone/80_archive" 2>/dev/null && break; sleep 1; done
+grep -rq 'Done on the phone' "$OUT/alone/80_archive" 2>/dev/null || fail "6. the completed task isn't in the folder's archive"
 grep -rq 'Said to the watch' "$OUT/alone/01_inbox" || fail "6. what the app queued isn't in the folder"
 [[ "$(cat "$queue" 2>/dev/null || echo '[]')" == "[]" ]] || fail "6. changes still wait for a Mac there isn't: $(cat "$queue")"
-shot 6-alone; ok "6. this iPhone alone → the day's file and the app's queue are saved into the folder"
+shot 6-alone; ok "6. this iPhone alone → the day's file, a new and a completed task and the app's queue are saved into the folder"
 # …and a bug report from it goes to the developer's relay (here a stand-in), through the app: a page can't send it
 node -e 'require("http").createServer((q,r)=>{let b="";q.on("data",(d)=>b+=d);q.on("end",()=>{require("fs").writeFileSync(process.argv[2],q.method+" "+q.url+"\n"+b);r.end(JSON.stringify({issue:7,key:"k"}))})}).listen(+process.argv[1],"127.0.0.1")' $((PORT + 2)) "$OUT/report.txt" &
 RELAY_PID=$!
-launch "SIMCTL_CHILD_GUBERNOS_VAULT=$OUT/alone" "SIMCTL_CHILD_GUBERNOS_RELAY=http://127.0.0.1:$((PORT + 2))" 'SIMCTL_CHILD_GUBERNOS_JS=document.querySelector("[data-act=report]").click(); document.querySelector("#fb-text").value = "A report from the phone alone"; document.querySelector("#fb-send").click()'
+launch "SIMCTL_CHILD_GUBERNOS_VAULT=$ALONE" "SIMCTL_CHILD_GUBERNOS_RELAY=http://127.0.0.1:$((PORT + 2))" 'SIMCTL_CHILD_GUBERNOS_JS=document.querySelector("[data-act=report]").click(); document.querySelector("#fb-text").value = "A report from the phone alone"; document.querySelector("#fb-send").click()'
 for _ in $(seq 1 25); do grep -rq 'report #7' "$OUT/alone/10_tasks" 2>/dev/null && break; sleep 1; done
 kill "$RELAY_PID" 2>/dev/null || true
 grep -q '^POST /feedback$' "$OUT/report.txt" 2>/dev/null || fail "6. the bug report didn't reach the relay"
@@ -197,7 +202,7 @@ printf -- '---\ntype: task\ntitle: "Only in the other folder"\nstatus: new\nprio
 page="$(data_dir)/gubernos-data/page.json"; rm -f "$page"
 # a change that needs a Mac waits: it belongs to the first folder and is set aside with it
 echo '[{"method":"POST","url":"/api/timers/x/stop","body":"{}","at":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","why":"sim-test"}]' > "$queue"
-launch "SIMCTL_CHILD_GUBERNOS_VAULT=$OUT/alone" "SIMCTL_CHILD_GUBERNOS_SWITCH_VAULT=$OUT/other" "SIMCTL_CHILD_GUBERNOS_JS=$PAGE_JS"
+launch "SIMCTL_CHILD_GUBERNOS_VAULT=$ALONE" "SIMCTL_CHILD_GUBERNOS_SWITCH_VAULT=$OUT/other" "SIMCTL_CHILD_GUBERNOS_JS=$PAGE_JS"
 for _ in $(seq 1 40); do grep -q 'Only in the other folder' "$page" 2>/dev/null && break; sleep 1; done
 grep -q 'Only in the other folder' "$page" 2>/dev/null || fail "7. the page still shows the first folder: $(head -c 300 "$page" 2>/dev/null)"
 [[ "$(cat "$queue" 2>/dev/null || echo '[]')" == "[]" ]] || fail "7. the first folder's waiting change came along: $(cat "$queue")"

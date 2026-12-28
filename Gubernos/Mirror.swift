@@ -11,12 +11,12 @@ enum Mirror {
   static func hasFiles() -> Bool { ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).contains { !$0.hasPrefix(".") } }
 
   // files gone on the Mac (done → archived, moved, deleted) leave the copy; true when one did
-  private static func drop(notIn keep: Set<String>, root: String) -> Bool {
+  private static func drop(notIn keep: Set<String>) -> Bool {
     let fm = FileManager.default
     var gone = false
     if let e = fm.enumerator(at: dir, includingPropertiesForKeys: nil) {
       for case let url as URL in e where url.pathExtension == "md" {
-        let rel = String(url.standardizedFileURL.path.dropFirst(root.count + 1))
+        guard let rel = VaultStore.within(dir, url) else { continue }
         if !keep.contains(rel) { try? fm.removeItem(at: url); gone = true }
       }
     }
@@ -36,18 +36,17 @@ enum Mirror {
     // the Mac has the files (and its own backups): the copy stays out of the iPhone's iCloud Backup
     var noBackup = URLResourceValues(); noBackup.isExcludedFromBackup = true
     var folder = dir; try? folder.setResourceValues(noBackup)
-    let root = dir.standardizedFileURL.path
     var changed = false
     for (rel, f) in files {
       guard let text = f["text"] as? String else { continue }
       let url = dir.appendingPathComponent(rel)
-      guard url.standardizedFileURL.path.hasPrefix(root + "/") else { continue }
+      guard VaultStore.within(dir, url) != nil else { continue }
       try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       guard (try? Data(text.utf8).write(to: url, options: .atomic)) != nil else { continue }
       if let m = f["mtime"] as? Double { try? fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: m / 1000)], ofItemAtPath: url.path) }
       changed = true
     }
-    if drop(notIn: Set(paths), root: root) { changed = true }
+    if drop(notIn: Set(paths)) { changed = true }
     d.set(now - 5000, forKey: sinceKey)
     if full { d.set(Date().timeIntervalSince1970, forKey: fullKey) }
     return changed

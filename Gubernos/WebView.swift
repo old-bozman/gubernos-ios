@@ -218,7 +218,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
     if !Speech.languages.contains(where: { $0.id == Speech.language }) { langs.append(["id": Speech.language, "name": Speech.language]) }
     return ["mac": shell.macAddress, "paired": !AppGroup.token.isEmpty, "folder": shell.vault.folder?.lastPathComponent ?? NSNull(),
             "reminders": Reminders.enabled, "checkins": Reminders.checkins, "agents": AgentWatch.enabled, "shareLog": AppLog.sharing == true,
-            "language": Speech.language, "languages": langs, "version": Bundle.main.shortVersion]
+            "language": Speech.language, "languages": langs, "version": Bundle.main.shortVersion, "ios": UIDevice.current.systemVersion]
             .merging(Claude.offered ? ["claudeKey": Claude.hasKey, "keyVendor": Claude.vendor ?? ""] : [:]) { a, _ in a }
   }
 
