@@ -199,6 +199,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
       let timeout = ((body["timeoutMs"] as? Double) ?? 120000) / 1000
       do { return (try await Claude.sendGemini(req, timeout: timeout), nil) }
       catch { return (nil, error.localizedDescription) }
+    case "relay": // a bug report to the developer, sent from the phone alone, and its answers (Gubernos/Relay.swift)
+      do {
+        let r = try await Relay.send(body["method"] as? String ?? "GET", body["path"] as? String ?? "", body: body["body"] as? String ?? "")
+        return (["status": r.status, "text": r.text], nil)
+      } catch { return (nil, error.localizedDescription) }
     case "settings":
       shell.showSettings = true
       return (["ok": true], nil)

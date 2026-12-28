@@ -6,7 +6,8 @@
 #   3. the server stopped                 → the offline app renders on that copy; a task made offline waits in the outbox
 #   4. the server back                    → the task reaches the server's vault, the outbox empties
 #   5. Settings                           → This iPhone shows the app's own settings, and a change reaches the app
-#   6. this iPhone alone, no Mac          → the day's file and a change queued by the app itself reach the owner's folder
+#   6. this iPhone alone, no Mac          → the day's file and a change queued by the app itself reach the owner's folder;
+#                                           a bug report reaches the relay (a stand-in)
 #   7. another folder picked              → the page shows that folder's tasks without a restart
 #   8. nothing crashed                    → no crash report from the app or its widgets (iOS loads the widgets on install;
 #                                           a widget that aborts leaves every widget of the app blank)
@@ -178,6 +179,16 @@ grep -rq 'Alone on the phone' "$OUT/alone/50_reviews/daily" 2>/dev/null || fail 
 grep -rq 'Said to the watch' "$OUT/alone/01_inbox" || fail "6. what the app queued isn't in the folder"
 [[ "$(cat "$queue" 2>/dev/null || echo '[]')" == "[]" ]] || fail "6. changes still wait for a Mac there isn't: $(cat "$queue")"
 shot 6-alone; ok "6. this iPhone alone → the day's file and the app's queue are saved into the folder"
+# …and a bug report from it goes to the developer's relay (here a stand-in), through the app: a page can't send it
+node -e 'require("http").createServer((q,r)=>{let b="";q.on("data",(d)=>b+=d);q.on("end",()=>{require("fs").writeFileSync(process.argv[2],q.method+" "+q.url+"\n"+b);r.end(JSON.stringify({issue:7,key:"k"}))})}).listen(+process.argv[1],"127.0.0.1")' $((PORT + 2)) "$OUT/report.txt" &
+RELAY_PID=$!
+launch "SIMCTL_CHILD_GUBERNOS_VAULT=$OUT/alone" "SIMCTL_CHILD_GUBERNOS_RELAY=http://127.0.0.1:$((PORT + 2))" 'SIMCTL_CHILD_GUBERNOS_JS=document.querySelector("[data-act=report]").click(); document.querySelector("#fb-text").value = "A report from the phone alone"; document.querySelector("#fb-send").click()'
+for _ in $(seq 1 25); do grep -rq 'report #7' "$OUT/alone/10_tasks" 2>/dev/null && break; sleep 1; done
+kill "$RELAY_PID" 2>/dev/null || true
+grep -q '^POST /feedback$' "$OUT/report.txt" 2>/dev/null || fail "6. the bug report didn't reach the relay"
+grep -q 'A report from the phone alone' "$OUT/report.txt" || fail "6. the bug report came without its text"
+grep -rq 'report #7' "$OUT/alone/10_tasks" || fail "6. the bug report's task isn't in the folder"
+shot 6-report; ok "6. this iPhone alone → a bug report reaches the developer's relay, its task is in the folder"
 
 # 7. another folder picked in Settings
 node "$GUB/scripts/kit.mjs" vault --vault "$OUT/other" --name Tester >/dev/null

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Privacy manifest (App Store uploads need one per app and extension). Nothing is collected: the data goes only to
-     the person's own Mac and iCloud, never to the developer or third parties. -->
+<!-- Privacy manifest (App Store uploads need one per app and extension). No collected types are
+     listed: the data goes to the person's own Mac and iCloud. The one thing that reaches the developer is a bug report the
+     person writes and sends (Gubernos/Relay.swift; gubernos docs/app-store.md, App Privacy). -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>

@@ -35,10 +35,11 @@ struct GubernosApp: App {
             WidgetCenter.shared.reloadTimelines(ofKind: "Habits") // habits checked in the app show in the widget
           }
         }
-        .onOpenURL { url in // gubernos://add (widget, Control Center button) → quick add; gubernos://protocol → Protocol
+        .onOpenURL { url in // gubernos://add (widget, Control Center button) → quick add; gubernos://protocol → Protocol, gubernos://weekly → Weekly review
           if url.scheme == "gubernos", url.host == "pair" { shell.pair(url); return } // the QR code on the Mac
           guard url.scheme == "gubernos" else { return }
-          let hash = url.host == "add" ? "#/add" : url.host == "protocol" ? "#/day" : "#/today" // gubernos://protocol: the Protocol widget
+          // gubernos://protocol: the Protocol widget; gubernos://weekly: the App Store event "Three weekly reviews"
+          let hash = ["add": "#/add", "protocol": "#/day", "weekly": "#/weekly"][url.host ?? ""] ?? "#/today"
           if let open = Reminders.shared.openHash { open(hash) } else { Reminders.shared.queueHash(hash) }
         }
     }
